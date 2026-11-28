@@ -1,4 +1,11 @@
-import { TestBankLaunchContext } from '../types';
+import {
+  ListeningFormat,
+  ListeningMapSpec,
+  TestBankLaunchContext,
+  WritingTask1Format,
+  WritingTask1VisualSpec,
+  WritingTask2Category,
+} from '../types';
 
 export type CambridgeEditionId = 'cam20' | 'cam19' | 'cam18';
 
@@ -14,9 +21,11 @@ export interface CambridgeTestItem {
   listening: {
     title: string;
     section: number;
+    format: ListeningFormat;
     topic: string;
     questionTypes: string;
     durationMin: number;
+    mapSpec?: ListeningMapSpec;
   };
   reading: {
     title: string;
@@ -30,10 +39,13 @@ export interface CambridgeTestItem {
     task1: {
       title: string;
       prompt: string;
+      task1Format: WritingTask1Format;
+      visualSpec: WritingTask1VisualSpec;
       dataTable: { caption: string; headers: string[]; rows: string[][] };
     };
     task2: {
       title: string;
+      task2Type: WritingTask2Category;
       prompt: string;
     };
   };
@@ -61,7 +73,7 @@ export const CAMBRIDGE_EDITIONS: {
     year: '2025',
     badge: 'Latest Series',
     description:
-      'Newest Academic exam blueprint featuring contemporary AI/urban/climate themes, multi-trap Listening distractors, and inference-heavy Reading tasks.',
+      'Newest Academic exam blueprint featuring Bar Charts, Mixed Charts, Line Graphs, Before/After Maps, Map-Labeling Listening, and contemporary Task 2 prompts.',
   },
   {
     id: 'cam19',
@@ -69,7 +81,7 @@ export const CAMBRIDGE_EDITIONS: {
     year: '2024',
     badge: 'Recent Edition',
     description:
-      'Authentic 2024 Academic format covering dual-chart Task 1 comparisons, Section 3 research discussions, and Yes/No/Not Given passages.',
+      'Authentic 2024 Academic format covering Process Diagrams, Dual Pie Charts, Tables, Section 3 Matching/MCQ, and Yes/No/Not Given passages.',
   },
   {
     id: 'cam18',
@@ -77,7 +89,7 @@ export const CAMBRIDGE_EDITIONS: {
     year: '2023',
     badge: 'Core Benchmark',
     description:
-      'Classic high-yield Academic test patterns ideal for diagnosing baseline Listening distractors, Matching Headings, and Task 2 essay structure.',
+      'Classic high-yield Academic test patterns ideal for diagnosing Line Graphs, Floor-Plan Maps, Flowchart Listening, and Cause-Solution Task 2 essays.',
   },
 ];
 
@@ -95,8 +107,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 1: Community Bike-Share & Repair Membership',
       section: 1,
+      format: 'form_note',
       topic: 'Registering for a city bike-share and repair workshop membership with fee/schedule changes',
-      questionTypes: 'Note Completion (One Word/Number) + Multiple Choice',
+      questionTypes: 'Form / Note Completion (One Word/Number) + Multiple Choice',
       durationMin: 10,
     },
     reading: {
@@ -107,24 +120,41 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Comparative Bar Data (Clean Transit) · Task 2: Public Arts vs Infrastructure',
+      summary: 'Task 1: Grouped Bar Chart (Clean Transit) · Task 2: Opinion (Public Funding)',
       task1: {
         title: 'Clean Commute Modes in Four Cities (2015 vs 2025)',
+        task1Format: 'bar',
         prompt:
-          'The table below shows the percentage of daily commuters using four sustainable transport modes in four metropolitan cities in 2015 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The bar chart below compares the percentage of daily commuters using sustainable transport (cycling and metro/rail) in four metropolitan cities in 2015 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'bar',
+          variant: 'grouped',
+          title: 'Daily Commuters Using Cycling & Metro/Rail (%)',
+          subtitle: 'Four Metropolitan Cities · 2015 vs 2025',
+          yAxisLabel: 'Share of Commuters (%)',
+          unit: '%',
+          categories: ['Copenhagen', 'Amsterdam', 'Seoul', 'Melbourne'],
+          series: [
+            { name: 'Cycling 2015', values: [41, 38, 5, 7], color: '#93c5fd' },
+            { name: 'Cycling 2025', values: [49, 44, 12, 15], color: '#1d4ed8' },
+            { name: 'Metro/Rail 2015', values: [22, 24, 46, 19], color: '#5eead4' },
+            { name: 'Metro/Rail 2025', values: [26, 27, 54, 28], color: '#0f766e' },
+          ],
+        },
         dataTable: {
           caption: 'Share of Daily Commuters by Sustainable Mode (%)',
-          headers: ['City', 'Cycling 2015', 'Cycling 2025', 'Metro/Rail 2015', 'Metro/Rail 2025', 'Electric Bus 2025'],
+          headers: ['City', 'Cycling 2015', 'Cycling 2025', 'Metro/Rail 2015', 'Metro/Rail 2025'],
           rows: [
-            ['Copenhagen', '41%', '49%', '22%', '26%', '11%'],
-            ['Amsterdam', '38%', '44%', '24%', '27%', '13%'],
-            ['Seoul', '5%', '12%', '46%', '54%', '19%'],
-            ['Melbourne', '7%', '15%', '19%', '28%', '14%'],
+            ['Copenhagen', '41%', '49%', '22%', '26%'],
+            ['Amsterdam', '38%', '44%', '24%', '27%'],
+            ['Seoul', '5%', '12%', '46%', '54%'],
+            ['Melbourne', '7%', '15%', '19%', '28%'],
           ],
         },
       },
       task2: {
         title: 'Public Museums & Cultural Spaces vs Essential Services',
+        task2Type: 'opinion',
         prompt:
           'Some people argue that local governments should allocate public funds exclusively to essential infrastructure such as hospitals and public transport, rather than spending money on museums and cultural festivals. To what extent do you agree or disagree?',
       },
@@ -164,8 +194,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 3: University Research Project on Deep Reading vs Skimming',
       section: 3,
+      format: 'mcq',
       topic: 'Two psychology students and their tutor debating methodology flaws in an experiment on screen reading',
-      questionTypes: 'Multiple Choice + Speaker Attitude Shifts',
+      questionTypes: 'Multiple Choice (Single & Choose TWO) + Attitude Shifts',
       durationMin: 12,
     },
     reading: {
@@ -176,11 +207,41 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Corporate Energy & Remote Operations · Task 2: AI Tools in Education',
+      summary: 'Task 1: Mixed Chart (Bar + Table) · Task 2: Discussion (AI in Universities)',
       task1: {
-        title: 'Office vs Remote Workforce Distribution & Electricity Use (2019–2025)',
+        title: 'Office vs Remote Workforce Adoption & Commercial Electricity Use (2019–2025)',
+        task1Format: 'mixed',
         prompt:
-          'The table illustrates changes in employee work arrangements and average commercial building electricity consumption across five sectors between 2019 and 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The bar chart shows the percentage of employees working remotely or in hybrid roles across five sectors in 2019 and 2025, while the table details the corresponding 2025 commercial office electricity index (2019 = 100) and average weekly office occupancy. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'mixed',
+          title: 'Remote Adoption & Office Energy Demand Across Five Sectors',
+          subtitle: 'Combined Bar Chart (2019 vs 2025) & Energy Index Table (2025)',
+          primary: {
+            kind: 'bar',
+            variant: 'grouped',
+            title: 'Remote / Hybrid Workforce Share (%)',
+            yAxisLabel: 'Employees (%)',
+            unit: '%',
+            categories: ['Software & IT', 'Finance', 'Higher Ed', 'Media', 'Healthcare'],
+            series: [
+              { name: '2019 Share', values: [24, 14, 9, 19, 6], color: '#94a3b8' },
+              { name: '2025 Share', values: [78, 62, 38, 69, 29], color: '#1d4ed8' },
+            ],
+          },
+          secondary: {
+            kind: 'table',
+            caption: '2025 Office Electricity Index (2019 = 100) & Days On-Site',
+            headers: ['Sector', 'Energy Index (2025)', 'Avg. Days On-Site / Week'],
+            rows: [
+              ['Software & IT', '61', '1.6'],
+              ['Finance', '74', '2.8'],
+              ['Higher Ed', '88', '3.7'],
+              ['Media', '68', '2.1'],
+              ['Healthcare', '93', '4.3'],
+            ],
+          },
+        },
         dataTable: {
           caption: 'Hybrid/Remote Adoption & Office Energy Use (Index 2019 = 100)',
           headers: ['Sector', 'Remote/Hybrid 2019', 'Remote/Hybrid 2025', 'Energy Index 2025'],
@@ -195,6 +256,7 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       },
       task2: {
         title: 'Generative AI Assistants in University Assignments',
+        task2Type: 'discussion',
         prompt:
           'As artificial intelligence tools become capable of drafting essays and solving complex problems, some educators believe universities should ban them completely, while others think students must learn to collaborate with AI responsibly. Discuss both views and give your own opinion.',
       },
@@ -234,8 +296,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 4: Marine Biologist Lecture on Mangrove Carbon Storage',
       section: 4,
-      topic: 'Academic lecture detailing coastal mangrove ecosystems, sediment measurements, and restoration barriers',
-      questionTypes: 'Lecture Note Completion (One Word Only)',
+      format: 'flowchart',
+      topic: 'Academic lecture detailing coastal mangrove restoration stages, sediment traps, and carbon-measurement workflow',
+      questionTypes: 'Flowchart / Note Completion (One Word Only)',
       durationMin: 12,
     },
     reading: {
@@ -246,11 +309,25 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Aquaculture & Coastal Yield Data · Task 2: Environmental Regulation vs Growth',
+      summary: 'Task 1: Line Graph (Aquaculture Output) · Task 2: Discussion (Climate Responsibility)',
       task1: {
         title: 'Global Seaweed & Shellfish Aquaculture Output (2010–2024)',
+        task1Format: 'line',
         prompt:
-          'The table compares annual output (in million metric tonnes) from four coastal aquaculture categories between 2010 and 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The line graph tracks annual production (in million metric tonnes) from four coastal aquaculture categories between 2010 and 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'line',
+          title: 'Annual Coastal Aquaculture Production (2010–2024)',
+          subtitle: 'Four Marine Farming Categories',
+          yAxisLabel: 'Million Metric Tonnes',
+          xLabels: ['2010', '2015', '2020', '2024'],
+          series: [
+            { name: 'Red Seaweed', values: [9.1, 14.2, 17.4, 20.5], color: '#be123c' },
+            { name: 'Brown Kelp', values: [8.4, 11.9, 15.6, 19.8], color: '#1d4ed8' },
+            { name: 'Bivalve Shellfish', values: [13.2, 15.8, 17.9, 19.1], color: '#0f766e' },
+            { name: 'Finfish Mariculture', values: [4.6, 6.1, 7.8, 8.9], color: '#d97706' },
+          ],
+        },
         dataTable: {
           caption: 'Annual Coastal Aquaculture Production (Million Metric Tonnes)',
           headers: ['Category', '2010', '2015', '2020', '2024'],
@@ -264,6 +341,7 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       },
       task2: {
         title: 'Individual Lifestyle Changes vs Corporate Climate Regulation',
+        task2Type: 'discussion',
         prompt:
           'Many people believe that individual consumers have the main responsibility for slowing climate change through their daily habits, while others argue that strict government regulation of major industries is the only effective solution. Discuss both views and give your opinion.',
       },
@@ -298,14 +376,35 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     year: '2025',
     testNumber: 4,
     title: 'Cambridge 20 · Academic Test 4',
-    theme: 'Ageing Societies, Heritage Preservation & Sleep Science',
+    theme: 'Heritage Redevelopment, Urban Maps & Public Spaces',
     difficultyLabel: 'Exam Challenge (Band 7.0–8.5)',
     listening: {
       title: 'Section 2: Volunteer Orientation at a Historic Textile Mill Museum',
       section: 2,
-      topic: 'Museum coordinator explaining gallery layouts, visitor routing updates, and safety rules to new volunteers',
-      questionTypes: 'Facility Orientation + Multiple Choice Traps',
+      format: 'map_labeling',
+      topic: 'Museum coordinator explaining gallery locations (Pins A–G), courtyard café, restored loom hall, and visitor routing',
+      questionTypes: 'Plan / Map Labeling (Pins A–G) + Multiple Choice',
       durationMin: 11,
+      mapSpec: {
+        title: 'Ashwood Historic Textile Mill Museum — Ground Plan',
+        subtitle: 'Listen to the coordinator and match each facility (Q1–Q5) to Pins A–G.',
+        compassNorth: true,
+        landmarks: [
+          { label: 'Mill Canal (North)', category: 'water', x: 3, y: 3, w: 94, h: 11 },
+          { label: 'Main Reception', category: 'entrance', x: 38, y: 84, w: 24, h: 12 },
+          { label: 'Central Courtyard', category: 'green', x: 35, y: 40, w: 30, h: 26 },
+          { label: 'Mill Road (South)', category: 'road', x: 3, y: 86, w: 32, h: 9 },
+        ],
+        pins: [
+          { letter: 'A', x: 14, y: 26 },
+          { letter: 'B', x: 48, y: 22 },
+          { letter: 'C', x: 84, y: 26 },
+          { letter: 'D', x: 16, y: 54 },
+          { letter: 'E', x: 84, y: 54 },
+          { letter: 'F', x: 18, y: 76 },
+          { letter: 'G', x: 82, y: 78 },
+        ],
+      },
     },
     reading: {
       title: 'Passage: Circadian Rhythms & Shift-Work Medicine',
@@ -315,23 +414,48 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Demographic Workforce Projections · Task 2: Preserving Historic Buildings',
+      summary: 'Task 1: Before/After Map (Harbour Redevelopment) · Task 2: Adv/Disadv (Historic Buildings)',
       task1: {
-        title: 'Share of Population Aged 65+ & Workforce Participation (2005–2035)',
+        title: 'Redevelopment of Northgate Harbour & Textile Mill Quarter (2005 vs 2025)',
+        task1Format: 'map',
         prompt:
-          'The table shows actual and projected percentages of the population aged 65 and over alongside older-worker employment rates in three countries from 2005 to 2035. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
-        dataTable: {
-          caption: 'Age 65+ Population Share vs Labour Participation (%)',
-          headers: ['Country', 'Pop 65+ (2005)', 'Pop 65+ (2035 est.)', 'Employed 65+ (2005)', 'Employed 65+ (2035 est.)'],
-          rows: [
-            ['Japan', '20%', '33%', '19%', '29%'],
-            ['Germany', '19%', '28%', '5%', '16%'],
-            ['South Korea', '9%', '29%', '30%', '39%'],
-          ],
+          'The two maps illustrate the layout of Northgate Harbour and its surrounding waterfront district in 2005 and after redevelopment in 2025. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'map',
+          title: 'Northgate Harbour District (2005 vs 2025)',
+          subtitle: 'Industrial Docklands Transformed into Cultural & Mixed-Use Waterfront',
+          compassNorth: true,
+          waterStrip: { position: 'top', label: 'Northgate River & Harbour' },
+          mainRoad: { orientation: 'horizontal', position: 62, label: 'Harbour Road' },
+          before: {
+            yearLabel: '2005 (Before)',
+            roadNotes: 'Two-lane freight access along Harbour Road',
+            features: [
+              { id: 'b1', label: 'Cargo Warehouses', category: 'building', x: 6, y: 18, w: 34, h: 24 },
+              { id: 'b2', label: 'Old Timber Pier', category: 'transport', x: 52, y: 16, w: 28, h: 16 },
+              { id: 'b3', label: 'Textile Mill', category: 'building', x: 10, y: 70, w: 30, h: 22 },
+              { id: 'b4', label: 'Open Farmland', category: 'green', x: 55, y: 70, w: 36, h: 22 },
+              { id: 'b5', label: 'Freight Car Park', category: 'road', x: 74, y: 36, w: 20, h: 16 },
+            ],
+          },
+          after: {
+            yearLabel: '2025 (Present)',
+            roadNotes: 'Harbour Road pedestrianized in central zone; new tram stop added',
+            features: [
+              { id: 'a1', label: 'Waterfront Park', category: 'green', x: 6, y: 18, w: 34, h: 24 },
+              { id: 'a2', label: 'Ferry & Kayak Pier', category: 'water', x: 52, y: 16, w: 28, h: 16 },
+              { id: 'a3', label: 'Mill Art Museum', category: 'facility', x: 10, y: 70, w: 30, h: 22 },
+              { id: 'a4', label: 'Apartments & Shops', category: 'residential', x: 52, y: 70, w: 24, h: 22 },
+              { id: 'a5', label: 'Tram Station', category: 'transport', x: 80, y: 72, w: 16, h: 18 },
+              { id: 'a6', label: 'Public Library', category: 'facility', x: 74, y: 34, w: 20, h: 18 },
+            ],
+          },
         },
+        dataTable: { caption: '', headers: [], rows: [] },
       },
       task2: {
         title: 'Demolishing Old Buildings vs Modern Housing Needs',
+        task2Type: 'advantages_disadvantages',
         prompt:
           'In many rapidly growing cities, historic buildings are being replaced by modern high-rise apartments and offices. Do the advantages of replacing old buildings outweigh the disadvantages?',
       },
@@ -373,8 +497,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 1: Booking a Multi-Sport Youth Summer Camp',
       section: 1,
+      format: 'form_note',
       topic: 'Parent inquiring about camp dates, sibling discounts, dietary notes, and equipment rental',
-      questionTypes: 'Form Completion + Distractor Corrections',
+      questionTypes: 'Form Completion (NO MORE THAN TWO WORDS/NUMBER) + Corrections',
       durationMin: 10,
     },
     reading: {
@@ -385,24 +510,41 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Recreational Participation Trends · Task 2: Competition vs Cooperation in Sport',
+      summary: 'Task 1: Stacked Bar Chart (Fitness by Age) · Task 2: Discussion (Talent vs Practice)',
       task1: {
-        title: 'Weekly Adult Participation in Four Physical Activities (2014 vs 2024)',
+        title: 'Weekly Adult Participation in Physical Activities by Age Group (2024)',
+        task1Format: 'bar',
         prompt:
-          'The table compares the percentage of adults participating weekly in four physical activities across three age groups in 2014 and 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The stacked bar chart illustrates the breakdown of weekly adult participation across four physical activities within three age brackets in 2024 (measured as cumulative participation points). Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'bar',
+          variant: 'stacked',
+          title: 'Weekly Physical Activity Mix by Age Bracket (2024)',
+          subtitle: 'Percentage Points of Active Adults Participating Weekly',
+          yAxisLabel: 'Participation (%)',
+          unit: '%',
+          categories: ['Ages 18–34', 'Ages 35–54', 'Ages 55+'],
+          series: [
+            { name: 'Gym / Strength', values: [45, 31, 16], color: '#1d4ed8' },
+            { name: 'Running / Jogging', values: [34, 24, 11], color: '#0f766e' },
+            { name: 'Team Sports', values: [19, 11, 5], color: '#d97706' },
+            { name: 'Swimming', values: [14, 21, 26], color: '#4f46e5' },
+          ],
+        },
         dataTable: {
           caption: 'Weekly Activity Participation by Age Group (%)',
-          headers: ['Activity', '18–34 (2014)', '18–34 (2024)', '35–54 (2014)', '35–54 (2024)', '55+ (2024)'],
+          headers: ['Activity', '18–34 (2024)', '35–54 (2024)', '55+ (2024)'],
           rows: [
-            ['Running / Jogging', '28%', '34%', '18%', '24%', '11%'],
-            ['Gym / Strength Training', '31%', '45%', '20%', '31%', '16%'],
-            ['Team Sports', '26%', '19%', '14%', '11%', '5%'],
-            ['Swimming', '15%', '14%', '19%', '21%', '26%'],
+            ['Gym / Strength Training', '45%', '31%', '16%'],
+            ['Running / Jogging', '34%', '24%', '11%'],
+            ['Team Sports', '19%', '11%', '5%'],
+            ['Swimming', '14%', '21%', '26%'],
           ],
         },
       },
       task2: {
         title: 'Success Through Hard Work vs Natural Talent in Sport & Careers',
+        task2Type: 'discussion',
         prompt:
           'Some people believe that achieving top performance in sports and creative fields depends mainly on natural talent, while others argue that consistent practice and resilience matter far more. Discuss both views and give your own opinion.',
       },
@@ -437,14 +579,34 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     year: '2024',
     testNumber: 2,
     title: 'Cambridge 19 · Academic Test 2',
-    theme: 'Industrial Heritage, Vocational Training & Local Economies',
+    theme: 'Industrial Recycling, Factory Tours & Vocational Skills',
     difficultyLabel: 'Exam Standard (Band 6.5–7.5)',
     listening: {
       title: 'Section 2: Guided Tour of a Restored Ceramic Factory',
       section: 2,
-      topic: 'Guide describing restoration phases, kiln rooms, and artisan studio allocations',
-      questionTypes: 'Multiple Choice + Map/Feature Selection',
+      format: 'map_labeling',
+      topic: 'Guide describing restoration workshops, kiln galleries, clay courtyard, and gift shop locations across Pins A–F',
+      questionTypes: 'Factory Plan Labeling (Pins A–F) + Multiple Choice',
       durationMin: 11,
+      mapSpec: {
+        title: 'Heritage Ceramic Factory Site Plan',
+        subtitle: 'Match each exhibition stop (Q1–Q5) to Pins A–F while listening.',
+        compassNorth: true,
+        landmarks: [
+          { label: 'Visitor Gate (West)', category: 'entrance', x: 3, y: 40, w: 12, h: 20 },
+          { label: 'Central Kiln Chimney', category: 'building', x: 42, y: 40, w: 18, h: 20 },
+          { label: 'Sculpture Garden', category: 'green', x: 40, y: 8, w: 28, h: 20 },
+          { label: 'River Walkway (South)', category: 'water', x: 4, y: 86, w: 92, h: 10 },
+        ],
+        pins: [
+          { letter: 'A', x: 24, y: 20 },
+          { letter: 'B', x: 78, y: 20 },
+          { letter: 'C', x: 25, y: 68 },
+          { letter: 'D', x: 52, y: 74 },
+          { letter: 'E', x: 80, y: 50 },
+          { letter: 'F', x: 82, y: 74 },
+        ],
+      },
     },
     reading: {
       title: 'Passage: Apprenticeship Models in Precision Manufacturing',
@@ -454,24 +616,68 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Graduate Destination Survey · Task 2: University Degrees vs Vocational Training',
+      summary: 'Task 1: Process Diagram (Glass Recycling) · Task 2: Two-Part (Vocational vs Degrees)',
       task1: {
-        title: 'Employment & Earnings Outcomes of Vocational vs Academic Graduates (1 Year Post-Study)',
+        title: 'Closed-Loop Glass Bottle Recycling & Remanufacturing Process',
+        task1Format: 'process',
         prompt:
-          'The table displays employment rates, median starting salaries, and employer satisfaction ratings for vocational diploma and university degree graduates across four fields. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
-        dataTable: {
-          caption: 'Post-Study Outcomes (12 Months After Graduation)',
-          headers: ['Field', 'Vocational Emp.', 'University Emp.', 'Vocational Salary ($k)', 'University Salary ($k)'],
-          rows: [
-            ['Engineering Tech', '91%', '84%', '48', '52'],
-            ['Healthcare Support', '94%', '89%', '45', '50'],
-            ['Digital Media', '76%', '72%', '41', '42'],
-            ['Hospitality Mgmt', '85%', '79%', '38', '41'],
+          'The diagram illustrates the closed-loop process by which used glass bottles are collected, processed, and remanufactured into new bottles for retail sale. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'process',
+          title: 'Closed-Loop Glass Bottle Recycling Process',
+          subtitle: 'Six Industrial Remanufacturing Stages',
+          isCyclical: true,
+          cycleReturnNote: 'Filled & purchased bottles re-enter collection banks after consumer use',
+          steps: [
+            {
+              id: 's1',
+              stepNumber: 1,
+              label: 'Collection & Sorting',
+              detail: 'Used bottles collected from street banks & separated by colour',
+              stageTag: 'Clear / Green / Amber',
+            },
+            {
+              id: 's2',
+              stepNumber: 2,
+              label: 'High-Pressure Washing',
+              detail: 'Bottles washed in hot water to remove labels & residue',
+              stageTag: 'Cleaning Stage',
+            },
+            {
+              id: 's3',
+              stepNumber: 3,
+              label: 'Crushing into Cullet',
+              detail: 'Clean glass crushed into small pieces called cullet',
+              stageTag: 'Screening & Magnet',
+            },
+            {
+              id: 's4',
+              stepNumber: 4,
+              label: 'Furnace Melting',
+              detail: 'Cullet heated at 1,500°C with sand & soda ash',
+              stageTag: '1,500°C Molten Glass',
+            },
+            {
+              id: 's5',
+              stepNumber: 5,
+              label: 'Moulding & Cooling',
+              detail: 'Molten glass blown into moulds & cooled slowly',
+              stageTag: 'Annealing Oven',
+            },
+            {
+              id: 's6',
+              stepNumber: 6,
+              label: 'Filling & Retail',
+              detail: 'New bottles quality-checked, filled & shipped to supermarkets',
+              stageTag: 'Consumer Delivery',
+            },
           ],
         },
+        dataTable: { caption: '', headers: [], rows: [] },
       },
       task2: {
         title: 'Valuing Practical Trades Equally with University Degrees',
+        task2Type: 'two_part',
         prompt:
           'In many countries, high-school students are strongly encouraged to pursue university degrees rather than vocational trades. Why is this the case, and what problems can it create for society?',
       },
@@ -511,8 +717,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 3: Astrophysics Students Preparing an Orbital Debris Presentation',
       section: 3,
-      topic: 'Students agreeing and disagreeing on slide structure, satellite collision data, and time limits',
-      questionTypes: 'Section 3 Agreement/Attitude MCQ + Note Completion',
+      format: 'matching',
+      topic: 'Students deciding which presentation sections belong to which visualization/reference category',
+      questionTypes: 'Matching Features / Speakers + Multiple Choice',
       durationMin: 12,
     },
     reading: {
@@ -523,25 +730,55 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Public R&D Funding Breakdown · Task 2: Space Exploration vs Earth Priorities',
+      summary: 'Task 1: Dual Pie Charts (R&D Budget Share) · Task 2: Opinion (Space Science Funding)',
       task1: {
-        title: 'Government Research & Development Spending by Sector (2018 vs 2024)',
+        title: 'Share of National R&D Budget by Sector (2018 vs 2024)',
+        task1Format: 'pie',
         prompt:
-          'The table shows the distribution of national R&D expenditure (in billions of dollars) across five scientific sectors in 2018 and 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The two pie charts compare the percentage distribution of a country’s public research and development (R&D) budget across five scientific sectors in 2018 and 2024. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'pie',
+          title: 'Public Research & Development Budget Share (2018 vs 2024)',
+          subtitle: 'Percentage of Total Annual Public R&D Funding',
+          unit: '%',
+          charts: [
+            {
+              panelTitle: '2018 (Total: $64.5B)',
+              slices: [
+                { label: 'Biomedical & Health', value: 35 },
+                { label: 'Clean Energy & Grid', value: 22 },
+                { label: 'Space & Satellites', value: 18 },
+                { label: 'AI & Computing', value: 15 },
+                { label: 'Basic Agriculture', value: 10 },
+              ],
+            },
+            {
+              panelTitle: '2024 (Total: $105.8B)',
+              slices: [
+                { label: 'Biomedical & Health', value: 29 },
+                { label: 'Clean Energy & Grid', value: 25 },
+                { label: 'Space & Satellites', value: 16 },
+                { label: 'AI & Computing', value: 23 },
+                { label: 'Basic Agriculture', value: 7 },
+              ],
+            },
+          ],
+        },
         dataTable: {
-          caption: 'National Public R&D Expenditure ($ Billion)',
-          headers: ['Sector', '2018 ($B)', '2024 ($B)', 'Change (%)'],
+          caption: 'Public R&D Budget Allocation (%)',
+          headers: ['Sector', '2018 Share', '2024 Share'],
           rows: [
-            ['Clean Energy & Grid', '14.2', '26.8', '+88.7%'],
-            ['Biomedical & Health', '22.5', '31.0', '+37.8%'],
-            ['Space & Satellites', '11.8', '16.4', '+39.0%'],
-            ['AI & Computing', '9.6', '24.5', '+155.2%'],
-            ['Basic Agriculture', '6.4', '7.1', '+10.9%'],
+            ['Biomedical & Health', '35%', '29%'],
+            ['Clean Energy & Grid', '22%', '25%'],
+            ['Space & Satellites', '18%', '16%'],
+            ['AI & Computing', '15%', '23%'],
+            ['Basic Agriculture', '10%', '7%'],
           ],
         },
       },
       task2: {
         title: 'Investing in Space Science vs Immediate Social Challenges',
+        task2Type: 'opinion',
         prompt:
           'Some critics claim that billions spent on space exploration and satellite networks would be better used to solve poverty and healthcare challenges on Earth. To what extent do you agree or disagree?',
       },
@@ -581,8 +818,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 4: Agricultural Economist Lecture on Hydroponic City Farms',
       section: 4,
+      format: 'form_note',
       topic: 'Lecture analyzing water efficiency, LED electricity costs, and crop suitability in vertical farms',
-      questionTypes: 'Section 4 Lecture Note Completion',
+      questionTypes: 'Section 4 Lecture Note Completion (ONE WORD ONLY)',
       durationMin: 12,
     },
     reading: {
@@ -593,11 +831,24 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Food Waste Along Supply Chain · Task 2: Local Produce vs Imported Food',
+      summary: 'Task 1: Data Table (Food Loss by Stage) · Task 2: Adv/Disadv (Imported Produce)',
       task1: {
         title: 'Share of Food Loss by Supply-Chain Stage Across Three Regions (%)',
+        task1Format: 'table',
         prompt:
           'The table compares the percentage of total food lost or wasted at five stages of the food supply chain in Europe, Southeast Asia, and North America. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'table',
+          caption: 'Food Loss & Waste by Stage (% of Regional Total)',
+          headers: ['Stage', 'Europe', 'Southeast Asia', 'North America'],
+          rows: [
+            ['Farm Harvest', '14%', '28%', '12%'],
+            ['Storage & Cold Chain', '11%', '31%', '9%'],
+            ['Processing & Packaging', '16%', '12%', '14%'],
+            ['Retail & Supermarkets', '15%', '11%', '18%'],
+            ['Household Kitchens', '44%', '18%', '47%'],
+          ],
+        },
         dataTable: {
           caption: 'Food Loss & Waste by Stage (% of Regional Total)',
           headers: ['Stage', 'Europe', 'Southeast Asia', 'North America'],
@@ -612,6 +863,7 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       },
       task2: {
         title: 'Year-Round Imported Produce vs Seasonal Local Food',
+        task2Type: 'advantages_disadvantages',
         prompt:
           'Supermarkets in many countries now offer imported fruits and vegetables year-round rather than relying on seasonal local produce. Do the benefits of this trend outweigh the drawbacks?',
       },
@@ -648,11 +900,12 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     year: '2023',
     testNumber: 1,
     title: 'Cambridge 18 · Academic Test 1',
-    theme: 'Urban Farming, Forest Fires & Applied Engineering',
+    theme: 'Urban Farming, Population Projections & Applied Science',
     difficultyLabel: 'Core Benchmark (Band 6.0–7.5)',
     listening: {
       title: 'Section 1: Joining an Urban Community Garden Plot',
       section: 1,
+      format: 'form_note',
       topic: 'Resident asking a coordinator about plot sizes, water fees, tool storage, and weekend workshops',
       questionTypes: 'Note Completion (Numbers, Dates & Spelling)',
       durationMin: 10,
@@ -665,11 +918,26 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 18,
     },
     writing: {
-      summary: 'Task 1: Urban Population Growth Projections · Task 2: Science Education Priorities',
+      summary: 'Task 1: Line Graph (Urban Population 1950–2050) · Task 2: Opinion (Aim of Science)',
       task1: {
         title: 'Percentage of Population Living in Urban Areas by Region (1950–2050)',
+        task1Format: 'line',
         prompt:
-          'The table shows historical and projected urban population percentages across four global regions from 1950 to 2050. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+          'The line graph shows historical and projected urban population percentages across four global regions from 1950 to 2050. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'line',
+          title: 'Urban Share of Total Population by Region (1950–2050 proj.)',
+          subtitle: 'Historical Measurements & UN Projections',
+          yAxisLabel: 'Urban Population (%)',
+          unit: '%',
+          xLabels: ['1950', '2000', '2025', '2050 (proj.)'],
+          series: [
+            { name: 'North America', values: [64, 79, 83, 89], color: '#1d4ed8' },
+            { name: 'Latin America', values: [41, 75, 82, 88], color: '#0f766e' },
+            { name: 'Asia', values: [17, 37, 53, 66], color: '#d97706' },
+            { name: 'Africa', values: [14, 35, 45, 59], color: '#be123c' },
+          ],
+        },
         dataTable: {
           caption: 'Urban Share of Total Population (%)',
           headers: ['Region', '1950', '2000', '2025', '2050 (proj.)'],
@@ -683,6 +951,7 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       },
       task2: {
         title: 'Improving People’s Lives as the Primary Aim of Science',
+        task2Type: 'opinion',
         prompt:
           'The most important aim of science ought to be to improve people’s daily lives rather than pursuing theoretical knowledge with no immediate practical use. To what extent do you agree or disagree?',
       },
@@ -717,14 +986,33 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     year: '2023',
     testNumber: 2,
     title: 'Cambridge 18 · Academic Test 2',
-    theme: 'Maritime Archaeology, AI Decision-Making & Workforce Mobility',
+    theme: 'Maritime Archaeology, Floor-Plan Maps & Workplace Stress',
     difficultyLabel: 'Core Benchmark (Band 6.0–7.5)',
     listening: {
       title: 'Section 2: Audio Guide for a Maritime History Exhibition',
       section: 2,
-      topic: 'Curator introducing shipwreck preservation rooms, diving timelines, and interactive exhibits',
-      questionTypes: 'MCQ + Signposting & Distractors',
+      format: 'map_labeling',
+      topic: 'Curator introducing shipwreck galleries, diving bells, navigation instruments, and restoration lab across Pins A–F',
+      questionTypes: 'Exhibition Plan Labeling (Pins A–F) + MCQ',
       durationMin: 11,
+      mapSpec: {
+        title: 'Maritime Exhibition — West Wing Floor Plan',
+        subtitle: 'Select the matching pin letter (A–F) as the curator walks through the wing.',
+        compassNorth: true,
+        landmarks: [
+          { label: 'Ticket Entrance (South)', category: 'entrance', x: 36, y: 84, w: 28, h: 12 },
+          { label: 'Shipwreck Hull Atrium', category: 'water', x: 34, y: 38, w: 32, h: 26 },
+          { label: 'Main Corridor', category: 'road', x: 14, y: 70, w: 72, h: 9 },
+        ],
+        pins: [
+          { letter: 'A', x: 15, y: 20 },
+          { letter: 'B', x: 50, y: 18 },
+          { letter: 'C', x: 84, y: 20 },
+          { letter: 'D', x: 15, y: 50 },
+          { letter: 'E', x: 84, y: 50 },
+          { letter: 'F', x: 84, y: 84 },
+        ],
+      },
     },
     reading: {
       title: 'Passage: Living With Algorithmic Hiring & Workplace Scoring',
@@ -734,23 +1022,48 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Household Tech Ownership · Task 2: Longer Working Hours & Stress',
+      summary: 'Task 1: Floor Plan Map (Library Redesign) · Task 2: Problem & Solution (Work Stress)',
       task1: {
-        title: 'Average Weekly Hours Spent on Three Household & Digital Tasks (2000 vs 2023)',
+        title: 'Transformation of Meadowbrook Campus Library Ground Floor (2010 vs Present)',
+        task1Format: 'map',
         prompt:
-          'The table compares average weekly hours spent by adults on paid work, household chores, and screen leisure in three countries in 2000 and 2023. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
-        dataTable: {
-          caption: 'Weekly Adult Time Allocation (Hours / Week)',
-          headers: ['Country', 'Paid Work 2000', 'Paid Work 2023', 'Chores 2000', 'Chores 2023', 'Screen Leisure 2023'],
-          rows: [
-            ['Country A', '39.5', '38.0', '16.0', '11.5', '21.0'],
-            ['Country B', '44.0', '42.5', '14.5', '10.0', '19.5'],
-            ['Country C', '36.0', '34.5', '17.0', '12.5', '23.5'],
-          ],
+          'The two floor plans compare the ground-floor layout of Meadowbrook Campus Library in 2010 and at present. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'map',
+          title: 'Meadowbrook Campus Library Floor Plan (2010 vs Present)',
+          subtitle: 'Shift from Physical Reference Stacks to Collaborative Digital Hubs',
+          compassNorth: false,
+          mainRoad: { orientation: 'horizontal', position: 76, label: 'Main Walkway' },
+          before: {
+            yearLabel: '2010 Floor Plan',
+            roadNotes: 'Single central service counter opposite South Entrance',
+            features: [
+              { id: 'lb1', label: 'Reference Books', category: 'building', x: 6, y: 10, w: 38, h: 30 },
+              { id: 'lb2', label: 'Silent Reading Hall', category: 'facility', x: 52, y: 10, w: 42, h: 30 },
+              { id: 'lb3', label: 'Desktop PC Lab', category: 'transport', x: 8, y: 46, w: 28, h: 20 },
+              { id: 'lb4', label: 'Librarian Desk', category: 'residential', x: 42, y: 48, w: 22, h: 16 },
+              { id: 'lb5', label: 'Periodicals Area', category: 'building', x: 70, y: 46, w: 24, h: 20 },
+              { id: 'lb6', label: 'Main Entrance', category: 'green', x: 38, y: 84, w: 24, h: 12 },
+            ],
+          },
+          after: {
+            yearLabel: 'Present Floor Plan',
+            roadNotes: 'Self-checkout kiosks & bookable acoustic pods added',
+            features: [
+              { id: 'la1', label: 'Group Study Rooms', category: 'facility', x: 6, y: 10, w: 38, h: 30 },
+              { id: 'la2', label: 'Media & Podcast Studio', category: 'transport', x: 52, y: 10, w: 42, h: 30 },
+              { id: 'la3', label: 'Laptop Bar & Charging', category: 'facility', x: 8, y: 46, w: 28, h: 20 },
+              { id: 'la4', label: 'Self-Check Kiosks', category: 'residential', x: 42, y: 48, w: 22, h: 16 },
+              { id: 'la5', label: 'Campus Café Lounge', category: 'green', x: 70, y: 46, w: 24, h: 20 },
+              { id: 'la6', label: 'Main Entrance', category: 'green', x: 38, y: 84, w: 24, h: 12 },
+            ],
+          },
         },
+        dataTable: { caption: '', headers: [], rows: [] },
       },
       task2: {
         title: 'Why Many Workers Experience Higher Stress Despite Shorter Formal Hours',
+        task2Type: 'problem_solution',
         prompt:
           'Although modern technology has made many jobs faster and reduced physical labour, workers today often report higher levels of stress than previous generations. What are the main causes of this, and what solutions can help?',
       },
@@ -790,8 +1103,9 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     listening: {
       title: 'Section 3: Architecture Students Reviewing Sustainable Timber Towers',
       section: 3,
-      topic: 'Two architecture students comparing fire-resistance tests, structural glue-laminated timber, and costs',
-      questionTypes: 'Section 3 Academic Discussion + Gap-Fill',
+      format: 'matching',
+      topic: 'Two architecture students matching timber building case studies to structural traits and cost drawbacks',
+      questionTypes: 'Matching Features + Academic Discussion MCQ',
       durationMin: 11,
     },
     reading: {
@@ -802,11 +1116,22 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Construction Materials Emissions · Task 2: Studying Abroad vs Local Universities',
+      summary: 'Task 1: Data Table (Building Materials) · Task 2: Adv/Disadv (Studying Abroad)',
       task1: {
         title: 'Embodied Carbon & Build Time Comparison for a 10-Storey Office Block',
+        task1Format: 'table',
         prompt:
           'The table compares three structural building materials—reinforced concrete, structural steel, and cross-laminated timber—across embodied carbon, structural weight, and construction duration for a standard 10-storey office building. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'table',
+          caption: '10-Storey Office Structure Benchmark',
+          headers: ['Material', 'Embodied Carbon (kg CO2/m²)', 'Structural Weight (t)', 'Build Time (Months)'],
+          rows: [
+            ['Reinforced Concrete', '410', '9,800', '16'],
+            ['Structural Steel', '355', '6,400', '13'],
+            ['Cross-Laminated Timber', '145', '3,900', '10'],
+          ],
+        },
         dataTable: {
           caption: '10-Storey Office Structure Benchmark',
           headers: ['Material', 'Embodied Carbon (kg CO2/m²)', 'Structural Weight (t)', 'Build Time (Months)'],
@@ -819,6 +1144,7 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       },
       task2: {
         title: 'Studying Abroad vs Attending Local Universities',
+        task2Type: 'advantages_disadvantages',
         prompt:
           'More students than ever are choosing to study at universities abroad rather than in their home countries. Do the advantages of studying overseas outweigh the disadvantages for young people?',
       },
@@ -853,13 +1179,14 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
     year: '2023',
     testNumber: 4,
     title: 'Cambridge 18 · Academic Test 4',
-    theme: 'Forest Ecology, Cultural Tourism & Public Libraries',
+    theme: 'Forest Ecology, Geothermal Energy & Public Libraries',
     difficultyLabel: 'Exam Standard (Band 6.5–8.0)',
     listening: {
       title: 'Section 4: Ecology Lecture on Underground Mycorrhizal Forest Networks',
       section: 4,
-      topic: 'Biology lecturer explaining nutrient sharing between mature trees and saplings alongside experimental cautions',
-      questionTypes: 'Section 4 Lecture Note Completion',
+      format: 'flowchart',
+      topic: 'Biology lecturer explaining the step-by-step nutrient sharing cycle between mature trees and saplings',
+      questionTypes: 'Section 4 Flowchart & Lecture Note Completion',
       durationMin: 12,
     },
     reading: {
@@ -870,24 +1197,68 @@ export const CAMBRIDGE_TEST_BANK: CambridgeTestItem[] = [
       durationMin: 20,
     },
     writing: {
-      summary: 'Task 1: Public Library Usage Shifts · Task 2: Free Public Libraries in the Digital Age',
+      summary: 'Task 1: Process Diagram (Geothermal Power) · Task 2: Opinion (Public Libraries)',
       task1: {
-        title: 'Public Library Visits & Digital Borrowing Trends in One City (2015 vs 2023)',
+        title: 'How a Geothermal Power Plant Generates Electricity',
+        task1Format: 'process',
         prompt:
-          'The table tracks annual library activity across four service categories in a mid-sized city between 2015 and 2023. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
-        dataTable: {
-          caption: 'Annual City Library Service Metrics (Thousands)',
-          headers: ['Service Category', '2015', '2019', '2023'],
-          rows: [
-            ['Print Book Loans', '620', '510', '430'],
-            ['E-Book & Audiobook Loans', '95', '260', '540'],
-            ['Co-Working / Study Desk Visits', '180', '310', '490'],
-            ['Free Community Workshops', '24', '48', '76'],
+          'The diagram illustrates the closed-loop process by which geothermal energy from underground hot rock is used to generate electricity for the national grid. Summarise the information by selecting and reporting the main features, and make comparisons where relevant.',
+        visualSpec: {
+          kind: 'process',
+          title: 'Geothermal Electricity Generation Cycle',
+          subtitle: 'Six-Stage Subsurface & Turbine Loop',
+          isCyclical: true,
+          cycleReturnNote: 'Condensed cool water pumped back down into injection well',
+          steps: [
+            {
+              id: 'g1',
+              stepNumber: 1,
+              label: 'Cold Water Injection',
+              detail: 'Cold surface water pumped down 4.5 km injection well',
+              stageTag: 'Depth: 4.5 km',
+            },
+            {
+              id: 'g2',
+              stepNumber: 2,
+              label: 'Geothermal Heating',
+              detail: 'Water flows through fractured hot rock zone and heats up',
+              stageTag: 'Hot Dry Rock Zone',
+            },
+            {
+              id: 'g3',
+              stepNumber: 3,
+              label: 'Production Extraction',
+              detail: 'Superheated water rises up the production well',
+              stageTag: 'Pressurized Flow',
+            },
+            {
+              id: 'g4',
+              stepNumber: 4,
+              label: 'Flash Steam Condenser',
+              detail: 'Hot water converts to high-pressure steam in tank',
+              stageTag: 'Steam Separation',
+            },
+            {
+              id: 'g5',
+              stepNumber: 5,
+              label: 'Turbine & Generator',
+              detail: 'Rising steam spins turbine blades to power generator',
+              stageTag: 'Electricity Output',
+            },
+            {
+              id: 'g6',
+              stepNumber: 6,
+              label: 'Grid & Cooling Tower',
+              detail: 'Electricity sent to grid while cooled water cycles back',
+              stageTag: 'Closed Loop',
+            },
           ],
         },
+        dataTable: { caption: '', headers: [], rows: [] },
       },
       task2: {
         title: 'Funding Public Libraries When Information Is Available Online',
+        task2Type: 'opinion',
         prompt:
           'With nearly every book, journal, and course now accessible online, some argue that spending tax money on physical public libraries is no longer necessary. To what extent do you agree or disagree?',
       },
@@ -935,6 +1306,8 @@ export function buildLaunchContextFromTest(
           : test.theme,
     readingSubType: test.reading.subType,
     listeningSection: test.listening.section,
+    listeningFormat: test.listening.format,
+    listeningMapSpec: test.listening.mapSpec,
     writingTask1: test.writing.task1,
     writingTask2: test.writing.task2,
     speakingParts: {

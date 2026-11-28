@@ -17,8 +17,21 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CURRICULUM_DAYS, getPhaseForDay } from '../data/curriculum';
-import { AttemptRecord, ListeningExercise, ListeningGradeResult, NotebookEntry, TestBankLaunchContext } from '../types';
+import { getListeningBlueprint } from '../data/taskBlueprints';
+import {
+  AttemptRecord,
+  ListeningExercise,
+  ListeningFormat,
+  ListeningGradeResult,
+  ListeningQuestion,
+  NotebookEntry,
+  TestBankLaunchContext,
+} from '../types';
 import { generateListeningExercise, gradeListeningExercise, synthesizeListeningTTS } from '../utils/api';
+import { getDistinctEnglishVoices, speakEnglishAtRate } from '../utils/examinerSpeech';
+import { ListeningMapVisual } from './ListeningMapVisual';
+import { MicroLessonCard } from './MicroLessonCard';
+import { TaskBlueprintDrawer } from './TaskBlueprintDrawer';
 
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -48,6 +61,9 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
 
   const [section, setSection] = useState<number>(
     testContext?.listeningSection ?? (dayPlan.phase === 1 ? 1 : dayPlan.phase === 2 ? 3 : 4)
+  );
+  const [formatPref, setFormatPref] = useState<ListeningFormat | 'auto'>(
+    testContext?.listeningFormat || 'auto'
   );
   const [exercise, setExercise] = useState<ListeningExercise | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -115,11 +131,9 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
     stopWebSpeech();
     stopFlagRef.current = false;
 
-    const voices = window.speechSynthesis.getVoices();
-    const enVoices = voices.filter((v) => v.lang.startsWith('en'));
-    const voiceA = enVoices[0];
-    const voiceB = enVoices[1] || enVoices[0];
+    const enVoices = getDistinctEnglishVoices();
     const speakers = Array.from(new Set(exercise.segments.map((s) => s.speaker)));
+    const pitches = [0.96, 1.06, 1.0, 0.92];
 
     setIsSpeaking(true);
 
@@ -132,16 +146,17 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
       const seg = exercise.segments[idx];
       setActiveSegmentIdx(idx);
       const utterance = new SpeechSynthesisUtterance(seg.text);
-      utterance.lang = 'en-GB';
       utterance.rate = playbackRate;
-      const speakerIndex = speakers.indexOf(seg.speaker);
-      if (speakerIndex === 1 && voiceB) {
-        utterance.voice = voiceB;
-        utterance.pitch = 1.05;
-      } else if (voiceA) {
-        utterance.voice = voiceA;
-        utterance.pitch = 0.96;
+      const speakerIndex = Math.max(0, speakers.indexOf(seg.speaker));
+      if (enVoices.length > 0) {
+        const assignedVoice = enVoices[speakerIndex % enVoices.length];
+        utterance.voice = assignedVoice;
+        utterance.lang = assignedVoice.lang || 'en-GB';
+      } else {
+        utterance.lang = 'en-GB';
       }
+      utterance.pitch = pitches[speakerIndex % pitches.length];
+
       utterance.onend = () => {
         if (!stopFlagRef.current) {
           speakSegment(idx + 1);
@@ -158,13 +173,20 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
   };
 
   useEffect(() => {
-    if (testContext && !exercise && !isGenerating && !genError) {
-      void handleGenerate(testContext.listeningSection ?? section);
+    if (testContext) {
+      const nextSec = testContext.listeningSection ?? section;
+      const nextFmt = testContext.listeningFormat || 'auto';
+      setSection(nextSec);
+      setFormatPref(nextFmt);
+      void handleGenerate(nextSec, nextFmt);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [testContext?.moduleKey]);
 
-  const handleGenerate = async (targetSection: number = section) => {
+  const handleGenerate = async (
+    targetSection: number = section,
+    targetFormat: ListeningFormat | 'auto' = formatPref
+  ) => {
     stopWebSpeech();
     setTimerRunning(false);
     if (neuralAudioUrl) {
@@ -184,10 +206,16 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
         phase: activePhase,
         topic: activeTopic,
         section: targetSection,
+        format: targetFormat,
       });
-      const limitSec = Math.max(5, Math.min(20, Number(data.estimatedMinutes || 10))) * 60;
+      const resolvedData: ListeningExercise =
+        !data.mapSpec && targetFormat === 'map_labeling' && testContext?.listeningMapSpec
+          ? { ...data, mapSpec: testContext.listeningMapSpec }
+          : data;
+      const limitSec = Math.max(5, Math.min(20, Number(resolvedData.estimatedMinutes || 10))) * 60;
       setSection(targetSection);
-      setExercise(data);
+      setFormatPref(targetFormat);
+      setExercise(resolvedData);
       setTotalSeconds(limitSec);
       setSecondsLeft(limitSec);
       setTimerRunning(true);
@@ -255,13 +283,7 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
   };
 
   const speakWord = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-GB';
-      u.rate = 0.95;
-      window.speechSynthesis.speak(u);
-    }
+    speakEnglishAtRate(text, 0.95);
   };
 
   const highlightKeywords = (text: string, keywords: string[]) => {
@@ -315,7 +337,7 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
                 <button
                   key={sec}
                   type="button"
-                  onClick={() => handleGenerate(sec)}
+                  onClick={() => handleGenerate(sec, formatPref)}
                   disabled={isGenerating}
                   className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                     section === sec ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
@@ -325,9 +347,27 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
                 </button>
               ))}
             </div>
+            <select
+              aria-label="Listening question format"
+              value={formatPref}
+              disabled={isGenerating}
+              onChange={(e) => {
+                const nextFmt = e.target.value as ListeningFormat | 'auto';
+                setFormatPref(nextFmt);
+                void handleGenerate(section, nextFmt);
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:border-blue-700 disabled:opacity-60"
+            >
+              <option value="auto">Format: Auto-Rotate</option>
+              <option value="form_note">Form / Note Completion</option>
+              <option value="mcq">Multiple Choice (1 & 2 Ans)</option>
+              <option value="matching">Matching Features</option>
+              <option value="map_labeling">Map / Plan Labeling</option>
+              <option value="flowchart">Flowchart Completion</option>
+            </select>
             <button
               type="button"
-              onClick={() => handleGenerate(section)}
+              onClick={() => handleGenerate(section, formatPref)}
               disabled={isGenerating}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
             >
@@ -496,12 +536,27 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
             </div>
           </section>
 
+          {/* Pre-Task Strategy & Blueprint Drawer */}
+          <TaskBlueprintDrawer
+            key={`${exercise.section}-${exercise.format || 'form_note'}`}
+            blueprint={getListeningBlueprint(exercise.format || 'form_note', exercise.section)}
+            enableAudioToolkit
+          />
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
             {/* Questions */}
             <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-6">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="text-base font-bold text-slate-900">
-                  Comprehension & Gap-Fill Questions
+                  {exercise.format === 'map_labeling'
+                    ? 'Plan / Map Labeling Questions'
+                    : exercise.format === 'matching'
+                      ? 'Matching Features Questions'
+                      : exercise.format === 'flowchart'
+                        ? 'Flowchart Completion'
+                        : exercise.format === 'mcq'
+                          ? 'Multiple Choice Questions'
+                          : 'Form / Note Completion'}
                 </h3>
                 {gradeResult && (
                   <span className="font-mono-tabular text-sm font-bold text-blue-700">
@@ -510,10 +565,75 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
                 )}
               </div>
 
+              {exercise.wordLimitBanner && (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs font-semibold text-amber-950">
+                  Word Limit Rule: {exercise.wordLimitBanner}
+                </div>
+              )}
+
+              {exercise.mapSpec && (
+                <div className="mt-4">
+                  <ListeningMapVisual
+                    mapSpec={exercise.mapSpec}
+                    selectedPinLetters={exercise.questions
+                      .filter((q) => q.type === 'map_labeling')
+                      .map((q) => answers[q.id] || '')
+                      .filter(Boolean)}
+                  />
+                </div>
+              )}
+
+              {Array.isArray(exercise.matchingOptions) && exercise.matchingOptions.length > 0 && (
+                <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
+                  <div className="text-xs font-bold text-slate-800">
+                    {exercise.matchingBoxTitle || 'Options Box'}
+                  </div>
+                  <ul className="mt-2 grid grid-cols-1 gap-1.5 text-xs text-slate-700 sm:grid-cols-2">
+                    {exercise.matchingOptions.map((opt) => (
+                      <li key={opt} className="font-medium">
+                        {opt}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="mt-4 space-y-4">
-                {exercise.questions.map((q, idx) => {
+                {exercise.questions.map((q: ListeningQuestion, idx: number) => {
                   const resItem = gradeResult?.results.find((r) => r.questionId === q.id);
                   const options = q.options || [];
+                  const isCompletion = q.type === 'form_note' || q.type === 'gap_fill' || q.type === 'flowchart';
+                  const currentVal = answers[q.id] || '';
+                  const enteredWords = currentVal.trim().split(/\s+/).filter(Boolean).length;
+                  const maxWords = Number(q.maxWords) || (q.wordLimitRule?.includes('ONE WORD') ? 1 : 0);
+                  const exceedsLimit = isCompletion && maxWords > 0 && enteredWords > maxWords;
+
+                  const typeLabel =
+                    q.type === 'map_labeling'
+                      ? 'Map Pin (A–H)'
+                      : q.type === 'matching'
+                        ? 'Matching'
+                        : q.type === 'flowchart'
+                          ? q.stepLabel || `Step ${idx + 1}`
+                          : q.type === 'mcq'
+                            ? q.multiSelect
+                              ? `Choose ${q.maxSelections || 2}`
+                              : 'Multiple Choice'
+                            : q.wordLimitRule || 'Completion';
+
+                  const mapPinLetters =
+                    options.length > 0
+                      ? options
+                      : exercise.mapSpec?.pins.map((p) => p.letter) || ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+                  const matchingChoices =
+                    options.length > 0 ? options : exercise.matchingOptions || [];
+
+                  const selectedMulti = q.multiSelect
+                    ? currentVal
+                        .split(' | ')
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    : [];
 
                   return (
                     <div
@@ -526,25 +646,122 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
                           : 'border-slate-200 bg-slate-50/50'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span className="font-mono-tabular font-semibold">Q{idx + 1}</span>
-                        <span>{q.type === 'gap_fill' ? 'Gap Fill (Word / Number)' : 'Multiple Choice'}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <span className="font-mono-tabular font-semibold text-slate-700">Q{idx + 1}</span>
+                        <span className="font-medium text-blue-700">{typeLabel}</span>
                       </div>
+
+                      {q.type === 'flowchart' && q.stepLabel && (
+                        <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          {q.stepLabel}
+                        </div>
+                      )}
                       <p className="mt-1.5 text-sm font-medium text-slate-900">{q.prompt}</p>
 
-                      {q.type === 'gap_fill' || options.length === 0 ? (
-                        <input
-                          type="text"
-                          value={answers[q.id] || ''}
-                          onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                      {q.type === 'map_labeling' ? (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {mapPinLetters.map((letter) => {
+                            const cleanLetter = letter.trim().toUpperCase();
+                            const active = currentVal.trim().toUpperCase() === cleanLetter;
+                            return (
+                              <button
+                                key={cleanLetter}
+                                type="button"
+                                disabled={Boolean(gradeResult)}
+                                onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: cleanLetter }))}
+                                className={`h-8 w-9 rounded-md border font-mono-tabular text-xs font-bold transition-colors ${
+                                  active
+                                    ? 'border-blue-700 bg-blue-700 text-white'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:border-blue-700 hover:text-blue-700'
+                                } disabled:opacity-60`}
+                              >
+                                {cleanLetter}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : q.type === 'matching' && matchingChoices.length > 0 ? (
+                        <select
+                          aria-label={`Select match for Q${idx + 1}`}
+                          value={currentVal}
                           disabled={Boolean(gradeResult)}
-                          placeholder="Type word or number..."
-                          className="mt-2.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none disabled:bg-slate-100"
-                        />
+                          onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                          className="mt-2.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-blue-700 focus:outline-none disabled:bg-slate-100"
+                        >
+                          <option value="">Select matching option...</option>
+                          {matchingChoices.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : isCompletion || options.length === 0 ? (
+                        <div className="mt-2.5 space-y-1">
+                          <input
+                            type="text"
+                            value={currentVal}
+                            onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                            disabled={Boolean(gradeResult)}
+                            placeholder={
+                              q.wordLimitRule
+                                ? `${q.wordLimitRule}...`
+                                : 'Type word or number...'
+                            }
+                            className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none disabled:bg-slate-100 ${
+                              exceedsLimit
+                                ? 'border-red-500 focus:border-red-600'
+                                : 'border-slate-300 focus:border-blue-700'
+                            }`}
+                          />
+                          {maxWords > 0 && currentVal.trim() && (
+                            <div
+                              className={`font-mono-tabular text-[11px] ${
+                                exceedsLimit ? 'font-semibold text-red-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {enteredWords} / {maxWords} word{maxWords > 1 ? 's' : ''} max
+                              {exceedsLimit ? ' — Over word limit!' : ''}
+                            </div>
+                          )}
+                        </div>
+                      ) : q.multiSelect ? (
+                        <div className="mt-2.5 space-y-1.5">
+                          {options.map((opt) => {
+                            const maxSel = q.maxSelections || 2;
+                            const isChecked = selectedMulti.includes(opt);
+                            const lockedOut = !isChecked && selectedMulti.length >= maxSel;
+                            return (
+                              <label
+                                key={opt}
+                                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                                  isChecked
+                                    ? 'border-blue-700 bg-blue-50 text-blue-900'
+                                    : lockedOut
+                                      ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  disabled={Boolean(gradeResult) || lockedOut}
+                                  onChange={() => {
+                                    const next = isChecked
+                                      ? selectedMulti.filter((item) => item !== opt)
+                                      : [...selectedMulti, opt];
+                                    setAnswers((prev) => ({ ...prev, [q.id]: next.join(' | ') }));
+                                  }}
+                                  className="accent-blue-700"
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
                       ) : (
                         <div className="mt-2.5 space-y-1.5">
                           {options.map((opt) => {
-                            const selected = answers[q.id] === opt;
+                            const selected = currentVal === opt;
                             return (
                               <label
                                 key={opt}
@@ -585,6 +802,11 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
                               </>
                             )}
                           </div>
+                          {resItem.wordLimitViolation && (
+                            <p className="font-semibold text-red-700">
+                              Word Limit Rule Violated: {resItem.wordLimitViolation}
+                            </p>
+                          )}
                           <p className="text-slate-700">{resItem.explanation}</p>
                           <p className="text-amber-800">
                             <span className="font-semibold">Distractor Trap:</span> {resItem.distractorTrap}
@@ -674,6 +896,8 @@ export const ListeningLab: React.FC<ListeningLabProps> = ({
               )}
             </section>
           </div>
+
+          {gradeResult?.microLesson && <MicroLessonCard lesson={gradeResult.microLesson} />}
 
           {/* Key Listening Expressions */}
           <section className="rounded-xl border border-slate-200 bg-white p-6">

@@ -11,8 +11,19 @@ import {
   Send,
 } from 'lucide-react';
 import { CURRICULUM_DAYS, getPhaseForDay } from '../data/curriculum';
-import { AttemptRecord, NotebookEntry, TestBankLaunchContext, WritingEvaluation } from '../types';
+import { getWritingTask1Blueprint, getWritingTask2Blueprint } from '../data/taskBlueprints';
+import {
+  AttemptRecord,
+  NotebookEntry,
+  TestBankLaunchContext,
+  WritingEvaluation,
+  WritingTask1Format,
+  WritingTask2Category,
+} from '../types';
 import { evaluateWritingDraft, generateWritingPrompt, WritingPromptResponse } from '../utils/api';
+import { MicroLessonCard } from './MicroLessonCard';
+import { TaskBlueprintDrawer } from './TaskBlueprintDrawer';
+import { WritingTask1Visual } from './WritingTask1Visual';
 
 interface WritingLabProps {
   selectedDay: number;
@@ -35,6 +46,7 @@ function buildTestWritingPrompt(
   if (taskType === 'task1' && testContext.writingTask1) {
     return {
       taskType: 'task1',
+      task1Format: testContext.writingTask1.task1Format || testContext.writingTask1.visualSpec?.kind || 'table',
       title: testContext.writingTask1.title,
       prompt: testContext.writingTask1.prompt,
       recommendedMinutes: 20,
@@ -44,12 +56,14 @@ function buildTestWritingPrompt(
         'Group similar categories logically across two body paragraphs and back claims with accurate figures.',
         'Use varied comparison structures and avoid repeating the same trend verb.',
       ],
+      visualSpec: testContext.writingTask1.visualSpec,
       dataTable: testContext.writingTask1.dataTable,
     };
   }
 
   return {
     taskType: 'task2',
+    task2Type: testContext.writingTask2?.task2Type || 'discussion',
     title: testContext.writingTask2?.title || testContext.testTitle,
     prompt: testContext.writingTask2?.prompt || testContext.topic,
     recommendedMinutes: 40,
@@ -74,12 +88,15 @@ export const WritingLab: React.FC<WritingLabProps> = ({
   const phaseInfo = getPhaseForDay(dayPlan.day);
 
   const [taskType, setTaskType] = useState<'task1' | 'task2'>('task2');
+  const [task1FormatPref, setTask1FormatPref] = useState<WritingTask1Format | 'auto'>('auto');
+  const [task2CategoryPref, setTask2CategoryPref] = useState<WritingTask2Category | 'auto'>('auto');
   const [promptData, setPromptData] = useState<WritingPromptResponse>(() => {
     if (testContext) {
       return buildTestWritingPrompt('task2', testContext);
     }
     return {
       taskType: 'task2',
+      task2Type: 'discussion',
       title: dayPlan.topic,
       prompt: `Some people argue that technological progress in ${dayPlan.topic.toLowerCase()} creates more challenges than benefits, while others believe it significantly improves society. Discuss both views and give your own opinion.`,
       recommendedMinutes: 40,
@@ -122,6 +139,18 @@ export const WritingLab: React.FC<WritingLabProps> = ({
     .split(/\s+/)
     .filter(Boolean).length;
 
+  useEffect(() => {
+    if (testContext) {
+      const next = buildTestWritingPrompt(taskType, testContext);
+      setPromptData(next);
+      setEvaluation(null);
+      setPromptError(null);
+      setTimerRunning(false);
+      setSecondsLeft((next.recommendedMinutes || (taskType === 'task1' ? 20 : 40)) * 60);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testContext?.moduleKey]);
+
   const handleSelectTaskType = (targetType: 'task1' | 'task2') => {
     if (testContext) {
       const next = buildTestWritingPrompt(targetType, testContext);
@@ -136,7 +165,11 @@ export const WritingLab: React.FC<WritingLabProps> = ({
     void handleGeneratePrompt(targetType);
   };
 
-  const handleGeneratePrompt = async (targetType: 'task1' | 'task2' = taskType) => {
+  const handleGeneratePrompt = async (
+    targetType: 'task1' | 'task2' = taskType,
+    overrideT1: WritingTask1Format | 'auto' = task1FormatPref,
+    overrideT2: WritingTask2Category | 'auto' = task2CategoryPref
+  ) => {
     setIsGenerating(true);
     setPromptError(null);
     setEvaluation(null);
@@ -147,6 +180,8 @@ export const WritingLab: React.FC<WritingLabProps> = ({
         phase: testContext ? 3 : dayPlan.phase,
         taskType: targetType,
         topic: testContext?.topic || dayPlan.topic,
+        task1Format: targetType === 'task1' ? overrideT1 : undefined,
+        task2Type: targetType === 'task2' ? overrideT2 : undefined,
       });
       setTaskType(targetType);
       setPromptData(res);
@@ -243,6 +278,53 @@ export const WritingLab: React.FC<WritingLabProps> = ({
                 Task 2 (40m)
               </button>
             </div>
+
+            {taskType === 'task1' ? (
+              <select
+                aria-label="Writing Task 1 visual format"
+                value={task1FormatPref}
+                disabled={isGenerating}
+                onChange={(e) => {
+                  const next = e.target.value as WritingTask1Format | 'auto';
+                  setTask1FormatPref(next);
+                  if (!testContext) {
+                    void handleGeneratePrompt('task1', next, task2CategoryPref);
+                  }
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:border-blue-700 disabled:opacity-60"
+              >
+                <option value="auto">Visual: Auto-Rotate (7 Formats)</option>
+                <option value="line">Line Graph</option>
+                <option value="bar">Bar Chart</option>
+                <option value="pie">Pie Charts</option>
+                <option value="table">Data Table</option>
+                <option value="process">Process Diagram</option>
+                <option value="map">Map Comparison</option>
+                <option value="mixed">Mixed Charts</option>
+              </select>
+            ) : (
+              <select
+                aria-label="Writing Task 2 prompt category"
+                value={task2CategoryPref}
+                disabled={isGenerating}
+                onChange={(e) => {
+                  const next = e.target.value as WritingTask2Category | 'auto';
+                  setTask2CategoryPref(next);
+                  if (!testContext) {
+                    void handleGeneratePrompt('task2', task1FormatPref, next);
+                  }
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:border-blue-700 disabled:opacity-60"
+              >
+                <option value="auto">Essay: Auto-Rotate (5 Types)</option>
+                <option value="opinion">Opinion (Agree/Disagree)</option>
+                <option value="discussion">Discussion (Both Views)</option>
+                <option value="advantages_disadvantages">Advantages / Disadvantages</option>
+                <option value="problem_solution">Problem & Solution</option>
+                <option value="two_part">Two-Part / Direct Question</option>
+              </select>
+            )}
+
             <button
               type="button"
               onClick={() => handleGeneratePrompt(taskType)}
@@ -262,9 +344,25 @@ export const WritingLab: React.FC<WritingLabProps> = ({
         )}
       </section>
 
+      {/* Pre-Task Strategy & Blueprint Drawer */}
+      <TaskBlueprintDrawer
+        key={`${taskType}-${promptData.task1Format || promptData.task2Type || 'default'}`}
+        blueprint={
+          taskType === 'task1'
+            ? getWritingTask1Blueprint(
+                promptData.task1Format ||
+                  promptData.visualSpec?.kind ||
+                  (task1FormatPref === 'auto' ? 'line' : task1FormatPref)
+              )
+            : getWritingTask2Blueprint(
+                promptData.task2Type || (task2CategoryPref === 'auto' ? 'discussion' : task2CategoryPref)
+              )
+        }
+      />
+
       {/* Prompt & Editor Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* Left: Prompt + Optional Task 1 Data Table */}
+        {/* Left: Prompt + Task 1 SVG Visuals */}
         <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 text-xs">
             <span className="font-semibold text-blue-700">
@@ -278,37 +376,15 @@ export const WritingLab: React.FC<WritingLabProps> = ({
             {promptData.prompt}
           </p>
 
-          {promptData.dataTable && promptData.dataTable.headers.length > 0 && (
-            <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-              {promptData.dataTable.caption && (
-                <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
-                  {promptData.dataTable.caption}
-                </div>
-              )}
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    {promptData.dataTable.headers.map((h, i) => (
-                      <th key={i} className="px-3 py-2 font-semibold">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {promptData.dataTable.rows.map((row, rIdx) => (
-                    <tr key={rIdx}>
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="px-3 py-2 font-mono-tabular text-slate-800">
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {taskType === 'task1' &&
+            (promptData.visualSpec || (promptData.dataTable && promptData.dataTable.headers.length > 0)) && (
+              <div className="mt-4">
+                <WritingTask1Visual
+                  visualSpec={promptData.visualSpec}
+                  fallbackTable={promptData.dataTable}
+                />
+              </div>
+            )}
 
           <div className="mt-5 border-t border-slate-100 pt-4">
             <div className="text-xs font-semibold text-slate-500">Band 7.5+ Checklist</div>
@@ -544,6 +620,8 @@ export const WritingLab: React.FC<WritingLabProps> = ({
               </div>
             </div>
           </section>
+
+          {evaluation.microLesson && <MicroLessonCard lesson={evaluation.microLesson} />}
         </div>
       )}
     </div>

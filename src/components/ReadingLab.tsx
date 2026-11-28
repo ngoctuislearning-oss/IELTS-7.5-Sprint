@@ -15,8 +15,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CURRICULUM_DAYS, getPhaseForDay } from '../data/curriculum';
+import { getReadingBlueprint } from '../data/taskBlueprints';
 import { AttemptRecord, NotebookEntry, ReadingExercise, ReadingGradeResult, TestBankLaunchContext } from '../types';
 import { generateReadingExercise, gradeReadingExercise } from '../utils/api';
+import { MicroLessonCard } from './MicroLessonCard';
+import { TaskBlueprintDrawer } from './TaskBlueprintDrawer';
 
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -291,6 +294,8 @@ export const ReadingLab: React.FC<ReadingLabProps> = ({
             )}
           </section>
 
+          <TaskBlueprintDrawer blueprint={getReadingBlueprint(activeSubType)} />
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
             {/* Left: Passage */}
             <article className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
@@ -441,6 +446,8 @@ export const ReadingLab: React.FC<ReadingLabProps> = ({
               )}
             </section>
           </div>
+
+          {gradeResult?.microLesson && <MicroLessonCard lesson={gradeResult.microLesson} />}
 
           {/* Academic Vocabulary Extraction */}
           <section className="rounded-xl border border-slate-200 bg-white p-6">

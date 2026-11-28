@@ -8,6 +8,7 @@ const KEYS = {
   DAILY_PACKS: 'ielts_sprint_daily_packs_v1',
   STREAK: 'ielts_sprint_streak_v1',
   SPEAKING_SESSIONS: 'ielts_sprint_speaking_sessions_v1',
+  BUSY_SPEAKING_SESSIONS: 'ielts_sprint_busy_speaking_v2',
   RESET_SENTINEL: 'ielts_sprint_reset_v20261128',
 };
 
@@ -132,6 +133,7 @@ export function clearAllStudyProgress(): void {
     localStorage.removeItem(KEYS.DAILY_PACKS);
     localStorage.removeItem(KEYS.STREAK);
     localStorage.removeItem(KEYS.SPEAKING_SESSIONS);
+    localStorage.removeItem(KEYS.BUSY_SPEAKING_SESSIONS);
   } catch {
     // Ignore storage access errors gracefully
   }

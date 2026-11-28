@@ -3,20 +3,28 @@ import {
   AlertCircle,
   ArrowRight,
   BookmarkPlus,
+  Check,
   CheckCircle2,
   Eye,
   Flame,
   Loader2,
-  Mic,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
-  Square,
+  Shuffle,
   Timer,
   Volume2,
 } from 'lucide-react';
 import { getPhaseForDay } from '../data/curriculum';
+import {
+  DIVERSE_IELTS_SPEAKING_TOPICS,
+  pickBusyModeTopicsForDay,
+  pickNextDiverseTopic,
+  SpeakingTopicSeed,
+} from '../data/speakingTopics';
+import { getSpeakingBlueprint } from '../data/taskBlueprints';
+import { useSpeakingRecorder } from '../hooks/useSpeakingRecorder';
 import {
   AttemptRecord,
   DailyLessonPack,
@@ -26,6 +34,15 @@ import {
   SpeakingEvaluation,
 } from '../types';
 import { evaluateSpeakingAudioStream, generateSpeakingPrompt } from '../utils/api';
+import { useExaminerSpeech } from '../utils/examinerSpeech';
+import {
+  blobToBase64,
+  computeAggregateSpeakingScores,
+  ExaminerVoiceControlsBar,
+  normalizeSpeakingEvaluationPayload,
+  SpeakingQuestionCard,
+} from './SpeakingQuestionCard';
+import { TaskBlueprintDrawer } from './TaskBlueprintDrawer';
 
 interface BusyModePanelProps {
   dayPlan: DayPlan;
@@ -51,6 +68,33 @@ interface ReviewDeckItem {
   example: string;
   status?: 'needs_review' | 'mastered';
 }
+
+type Set2Format = 'part2_3' | 'part1_b';
+
+interface BusySpeakingState {
+  set1Topic: string;
+  set1Questions: string[];
+  set2Topic: string;
+  set2Format: Set2Format;
+  set2Part1Questions: string[];
+  set2Part2Prompt: string;
+  set2Part2Bullets: string[];
+  set2Part3Questions: string[];
+  evaluationsById: Record<string, SpeakingEvaluation>;
+}
+
+interface BusyQuestionDescriptor {
+  id: string;
+  setNumber: 1 | 2;
+  part: 1 | 2 | 3;
+  badgeLabel: string;
+  questionText: string;
+  cueBullets?: string[];
+  timeLimit: number;
+  topic: string;
+}
+
+const BUSY_SPEAKING_STORAGE_KEY = 'ielts_sprint_busy_speaking_v2';
 
 const CURATED_STARTER_CARDS: Omit<ReviewDeckItem, 'key'>[] = [
   {
@@ -147,6 +191,72 @@ export function getBusyModeTaskForDay(day: number): 'speaking_part1' | 'notebook
   return BUSY_TASK_PATTERN[index];
 }
 
+function buildInitialBusySpeakingState(day: number, fullSessionTopic: string): BusySpeakingState {
+  const [seed1, seed2] = pickBusyModeTopicsForDay(day, fullSessionTopic);
+  return {
+    set1Topic: seed1.topic,
+    set1Questions: seed1.part1Questions,
+    set2Topic: seed2.topic,
+    set2Format: day % 2 === 1 ? 'part2_3' : 'part1_b',
+    set2Part1Questions: seed2.part1Questions,
+    set2Part2Prompt: seed2.part2CueCard.prompt,
+    set2Part2Bullets: seed2.part2CueCard.bullets,
+    set2Part3Questions: seed2.part3Questions,
+    evaluationsById: {},
+  };
+}
+
+function loadBusySpeakingState(day: number, fullSessionTopic: string): BusySpeakingState {
+  const fallback = buildInitialBusySpeakingState(day, fullSessionTopic);
+  try {
+    const raw = localStorage.getItem(BUSY_SPEAKING_STORAGE_KEY);
+    if (!raw) return fallback;
+    const all = JSON.parse(raw) as Record<string, Partial<BusySpeakingState>>;
+    const saved = all?.[String(day)];
+    if (!saved || typeof saved !== 'object') return fallback;
+    return {
+      set1Topic: typeof saved.set1Topic === 'string' && saved.set1Topic ? saved.set1Topic : fallback.set1Topic,
+      set1Questions:
+        Array.isArray(saved.set1Questions) && saved.set1Questions.length > 0
+          ? saved.set1Questions
+          : fallback.set1Questions,
+      set2Topic: typeof saved.set2Topic === 'string' && saved.set2Topic ? saved.set2Topic : fallback.set2Topic,
+      set2Format: saved.set2Format === 'part1_b' || saved.set2Format === 'part2_3' ? saved.set2Format : fallback.set2Format,
+      set2Part1Questions:
+        Array.isArray(saved.set2Part1Questions) && saved.set2Part1Questions.length > 0
+          ? saved.set2Part1Questions
+          : fallback.set2Part1Questions,
+      set2Part2Prompt:
+        typeof saved.set2Part2Prompt === 'string' && saved.set2Part2Prompt
+          ? saved.set2Part2Prompt
+          : fallback.set2Part2Prompt,
+      set2Part2Bullets:
+        Array.isArray(saved.set2Part2Bullets) && saved.set2Part2Bullets.length > 0
+          ? saved.set2Part2Bullets
+          : fallback.set2Part2Bullets,
+      set2Part3Questions:
+        Array.isArray(saved.set2Part3Questions) && saved.set2Part3Questions.length > 0
+          ? saved.set2Part3Questions
+          : fallback.set2Part3Questions,
+      evaluationsById:
+        saved.evaluationsById && typeof saved.evaluationsById === 'object' ? saved.evaluationsById : {},
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveBusySpeakingState(day: number, state: BusySpeakingState): void {
+  try {
+    const raw = localStorage.getItem(BUSY_SPEAKING_STORAGE_KEY);
+    const all = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    all[String(day)] = state;
+    localStorage.setItem(BUSY_SPEAKING_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const BusyModePanel: React.FC<BusyModePanelProps> = ({
   dayPlan,
   completion,
@@ -178,64 +288,364 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
     return () => clearInterval(id);
   }, [timerRunning, secondsLeft]);
 
-  // Option 1: Quick Speaking Part 1 Drill State
-  const [questions, setQuestions] = useState<string[]>(() => [
-    `How does ${dayPlan.topic.toLowerCase()} fit into your typical week?`,
-    `What aspect of ${dayPlan.topic.toLowerCase()} do you enjoy or notice most?`,
-    `Has your view on ${dayPlan.topic.toLowerCase()} changed over the past few years?`,
-    `What small improvement related to ${dayPlan.topic.toLowerCase()} would help people most?`,
-  ]);
-  const [isRefreshingQuestions, setIsRefreshingQuestions] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [speakSeconds, setSpeakSeconds] = useState(0);
-  const [micLevel, setMicLevel] = useState(0);
-  const [audioData, setAudioData] = useState<{ blob: Blob; url: string } | null>(null);
-  const [recordError, setRecordError] = useState<string | null>(null);
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [evalStage, setEvalStage] = useState<string | null>(null);
-  const [streamingTranscript, setStreamingTranscript] = useState<string | null>(null);
-  const [evalError, setEvalError] = useState<string | null>(null);
-  const [evaluation, setEvaluation] = useState<SpeakingEvaluation | null>(null);
+  // Option 1: 30-Min Express Speaking (2 Distinct Sets on Diverse Topics)
+  const [activeSet, setActiveSet] = useState<1 | 2>(1);
+  const [speakingState, setSpeakingState] = useState<BusySpeakingState>(() =>
+    loadBusySpeakingState(dayPlan.day, dayPlan.topic)
+  );
+  const [isRefreshingSet, setIsRefreshingSet] = useState<{ 1: boolean; 2: boolean }>({ 1: false, 2: false });
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [prepRemaining, setPrepRemaining] = useState<number | null>(null);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
+  // Examiner Voice (Zero-Cost Browser TTS) & Listening Mode
+  const [examListeningMode, setExamListeningMode] = useState(false);
+  const [autoReadEnabled, setAutoReadEnabled] = useState(false);
+  const { speakingKey, speak: speakExaminer, stop: stopExaminer } = useExaminerSpeech();
 
-  useEffect(() => {
-    audioUrlRef.current = audioData?.url ?? null;
-  }, [audioData]);
+  const autoReadRef = useRef(autoReadEnabled);
+  autoReadRef.current = autoReadEnabled;
+  const activeSetItemsRef = useRef<BusyQuestionDescriptor[]>([]);
 
-  useEffect(() => {
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
-      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
-        audioCtxRef.current.close().catch(() => {});
+  const {
+    activeRecordingId,
+    elapsedSeconds,
+    micLevel,
+    audioById,
+    recordErrorById,
+    limitNoticeById,
+    startRecording,
+    stopRecording,
+    clearAudioByPrefix,
+  } = useSpeakingRecorder({
+    onRecordingComplete: (finishedId) => {
+      if (!autoReadRef.current) return;
+      const items = activeSetItemsRef.current;
+      const idx = items.findIndex((item) => item.id === finishedId);
+      if (idx >= 0 && idx + 1 < items.length) {
+        const nextItem = items[idx + 1];
+        const speechBody = nextItem.cueBullets?.length
+          ? `${nextItem.questionText}. You should say: ${nextItem.cueBullets.join(', ')}`
+          : nextItem.questionText;
+        window.setTimeout(() => {
+          speakExaminer(nextItem.id, speechBody);
+        }, 350);
       }
-      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
-    };
-  }, []);
+    },
+  });
 
-  const PART1_LIMIT = 120;
+  const [evaluatingById, setEvaluatingById] = useState<Record<string, boolean>>({});
+  const [evalStageById, setEvalStageById] = useState<Record<string, string | null>>({});
+  const [streamingById, setStreamingById] = useState<Record<string, string | null>>({});
+  const [evalErrorById, setEvalErrorById] = useState<Record<string, string | null>>({});
+  const [isBatchAnalyzingSet, setIsBatchAnalyzingSet] = useState<1 | 2 | null>(null);
+
   useEffect(() => {
-    if (!isRecording) return;
+    saveBusySpeakingState(dayPlan.day, speakingState);
+  }, [dayPlan.day, speakingState]);
+
+  useEffect(() => {
+    if (prepRemaining === null || prepRemaining <= 0) return;
     const id = window.setInterval(() => {
-      setSpeakSeconds((prev) => prev + 1);
+      setPrepRemaining((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(id);
-  }, [isRecording]);
+  }, [prepRemaining]);
 
-  useEffect(() => {
-    if (isRecording && speakSeconds >= PART1_LIMIT) {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop();
-      }
-      setIsRecording(false);
+  const set1Items: BusyQuestionDescriptor[] = useMemo(
+    () =>
+      speakingState.set1Questions.map((qText, idx) => ({
+        id: `s1-q${idx}`,
+        setNumber: 1,
+        part: 1,
+        badgeLabel: `Q${idx + 1}`,
+        questionText: qText,
+        timeLimit: 60,
+        topic: speakingState.set1Topic,
+      })),
+    [speakingState.set1Questions, speakingState.set1Topic]
+  );
+
+  const set2Items: BusyQuestionDescriptor[] = useMemo(() => {
+    if (speakingState.set2Format === 'part1_b') {
+      return speakingState.set2Part1Questions.map((qText, idx) => ({
+        id: `s2-p1-q${idx}`,
+        setNumber: 2,
+        part: 1,
+        badgeLabel: `Q${idx + 1}`,
+        questionText: qText,
+        timeLimit: 60,
+        topic: speakingState.set2Topic,
+      }));
     }
-  }, [isRecording, speakSeconds]);
+    const cueItem: BusyQuestionDescriptor = {
+      id: 's2-cue',
+      setNumber: 2,
+      part: 2,
+      badgeLabel: 'Part 2 Cue Card',
+      questionText: speakingState.set2Part2Prompt,
+      cueBullets: speakingState.set2Part2Bullets,
+      timeLimit: 120,
+      topic: speakingState.set2Topic,
+    };
+    const p3Items: BusyQuestionDescriptor[] = speakingState.set2Part3Questions.map((qText, idx) => ({
+      id: `s2-p3-q${idx}`,
+      setNumber: 2,
+      part: 3,
+      badgeLabel: `Part 3 · Q${idx + 1}`,
+      questionText: qText,
+      timeLimit: 90,
+      topic: speakingState.set2Topic,
+    }));
+    return [cueItem, ...p3Items];
+  }, [
+    speakingState.set2Format,
+    speakingState.set2Part1Questions,
+    speakingState.set2Part2Prompt,
+    speakingState.set2Part2Bullets,
+    speakingState.set2Part3Questions,
+    speakingState.set2Topic,
+  ]);
+
+  const set1Summary = useMemo(
+    () => computeAggregateSpeakingScores(set1Items.map((i) => speakingState.evaluationsById[i.id])),
+    [set1Items, speakingState.evaluationsById]
+  );
+  const set2Summary = useMemo(
+    () => computeAggregateSpeakingScores(set2Items.map((i) => speakingState.evaluationsById[i.id])),
+    [set2Items, speakingState.evaluationsById]
+  );
+  const overallBusySummary = useMemo(() => {
+    const allItems = [...set1Items, ...set2Items];
+    return computeAggregateSpeakingScores(allItems.map((i) => speakingState.evaluationsById[i.id]));
+  }, [set1Items, set2Items, speakingState.evaluationsById]);
+
+  const activeSetItems = activeSet === 1 ? set1Items : set2Items;
+  activeSetItemsRef.current = activeSetItems;
+  const activePendingItems = useMemo(
+    () =>
+      activeSetItems.filter(
+        (item) => Boolean(audioById[item.id]?.blob) && !speakingState.evaluationsById[item.id]
+      ),
+    [activeSetItems, audioById, speakingState.evaluationsById]
+  );
+
+  // Refresh a set with a diverse topic (either picked explicitly or auto-rotated beyond Full Session topic)
+  const handleRefreshSetQuestions = async (targetSet: 1 | 2, chosenSeed?: SpeakingTopicSeed) => {
+    stopExaminer();
+    if (activeRecordingId) stopRecording();
+    setRefreshError(null);
+    setIsRefreshingSet((prev) => ({ ...prev, [targetSet]: true }));
+
+    const nextSeed =
+      chosenSeed ||
+      pickNextDiverseTopic([
+        dayPlan.topic,
+        speakingState.set1Topic,
+        speakingState.set2Topic,
+      ]);
+
+    const clearEvalPrefix = (map: Record<string, SpeakingEvaluation>, prefix: string) => {
+      const next: Record<string, SpeakingEvaluation> = {};
+      for (const [k, v] of Object.entries(map)) {
+        if (!k.startsWith(prefix)) next[k] = v;
+      }
+      return next;
+    };
+
+    try {
+      if (targetSet === 1) {
+        // Immediately load diverse starter questions so UI stays snappy even if offline
+        clearAudioByPrefix('s1-');
+        const res = await generateSpeakingPrompt({
+          day: dayPlan.day,
+          phase: dayPlan.phase,
+          part: 1,
+          topic: nextSeed.topic,
+          questionCount: 4,
+          avoidQuestions: speakingState.set1Questions,
+          angle: `Busy Mode Express Set 1 (distinct from "${dayPlan.topic}")`,
+        }).catch(() => null);
+
+        const freshQuestions =
+          res && Array.isArray(res.bullets) && res.bullets.length >= 3
+            ? res.bullets.slice(0, 4)
+            : nextSeed.part1Questions;
+
+        setSpeakingState((prev) => ({
+          ...prev,
+          set1Topic: nextSeed.topic,
+          set1Questions: freshQuestions,
+          evaluationsById: clearEvalPrefix(prev.evaluationsById, 's1-'),
+        }));
+      } else {
+        clearAudioByPrefix('s2-');
+        setPrepRemaining(null);
+
+        if (speakingState.set2Format === 'part1_b') {
+          const res = await generateSpeakingPrompt({
+            day: dayPlan.day,
+            phase: dayPlan.phase,
+            part: 1,
+            topic: nextSeed.topic,
+            questionCount: 4,
+            avoidQuestions: speakingState.set2Part1Questions,
+            angle: `Busy Mode Express Set 2 (distinct from "${dayPlan.topic}" and "${speakingState.set1Topic}")`,
+          }).catch(() => null);
+
+          const freshPart1 =
+            res && Array.isArray(res.bullets) && res.bullets.length >= 3
+              ? res.bullets.slice(0, 4)
+              : nextSeed.part1Questions;
+
+          setSpeakingState((prev) => ({
+            ...prev,
+            set2Topic: nextSeed.topic,
+            set2Part1Questions: freshPart1,
+            set2Part2Prompt: nextSeed.part2CueCard.prompt,
+            set2Part2Bullets: nextSeed.part2CueCard.bullets,
+            set2Part3Questions: nextSeed.part3Questions,
+            evaluationsById: clearEvalPrefix(prev.evaluationsById, 's2-'),
+          }));
+        } else {
+          const [p2Res, p3Res] = await Promise.all([
+            generateSpeakingPrompt({
+              day: dayPlan.day,
+              phase: dayPlan.phase,
+              part: 2,
+              topic: nextSeed.topic,
+              avoidQuestions: [speakingState.set2Part2Prompt],
+            }).catch(() => null),
+            generateSpeakingPrompt({
+              day: dayPlan.day,
+              phase: dayPlan.phase,
+              part: 3,
+              topic: nextSeed.topic,
+              questionCount: 2,
+              avoidQuestions: speakingState.set2Part3Questions,
+            }).catch(() => null),
+          ]);
+
+          setSpeakingState((prev) => ({
+            ...prev,
+            set2Topic: nextSeed.topic,
+            set2Part1Questions: nextSeed.part1Questions,
+            set2Part2Prompt: p2Res?.mainPrompt || nextSeed.part2CueCard.prompt,
+            set2Part2Bullets:
+              p2Res && Array.isArray(p2Res.bullets) && p2Res.bullets.length > 0
+                ? p2Res.bullets.slice(0, 4)
+                : nextSeed.part2CueCard.bullets,
+            set2Part3Questions:
+              p3Res && Array.isArray(p3Res.bullets) && p3Res.bullets.length >= 2
+                ? p3Res.bullets.slice(0, 2)
+                : nextSeed.part3Questions,
+            evaluationsById: clearEvalPrefix(prev.evaluationsById, 's2-'),
+          }));
+        }
+      }
+    } catch (err) {
+      setRefreshError(err instanceof Error ? err.message : 'Could not refresh questions.');
+    } finally {
+      setIsRefreshingSet((prev) => ({ ...prev, [targetSet]: false }));
+    }
+  };
+
+  const analyzeBusyQuestion = async (item: BusyQuestionDescriptor) => {
+    const audio = audioById[item.id];
+    if (!audio?.blob) return;
+    if (!timerRunning) setTimerRunning(true);
+
+    setEvaluatingById((prev) => ({ ...prev, [item.id]: true }));
+    setEvalStageById((prev) => ({ ...prev, [item.id]: 'Transcribing & scoring...' }));
+    setStreamingById((prev) => ({ ...prev, [item.id]: null }));
+    setEvalErrorById((prev) => ({ ...prev, [item.id]: null }));
+
+    try {
+      const base64 = await blobToBase64(audio.blob);
+      const promptText =
+        item.part === 2 && item.cueBullets?.length
+          ? `Busy Mode Set 2 Cue Card (${item.topic}): ${item.questionText}\n${item.cueBullets.map((b) => `- ${b}`).join('\n')}`
+          : `Busy Mode Set ${item.setNumber} Part ${item.part} ${item.badgeLabel} (${item.topic}): ${item.questionText}`;
+
+      const result = await evaluateSpeakingAudioStream(
+        {
+          audioBase64: base64,
+          mimeType: audio.blob.type || 'audio/webm',
+          part: item.part,
+          prompt: promptText,
+          day: dayPlan.day,
+          phase: dayPlan.phase,
+        },
+        {
+          onStatus: () => {
+            setEvalStageById((prev) => ({
+              ...prev,
+              [item.id]: 'Transcribing speech & scoring fluency...',
+            }));
+          },
+          onTranscript: (text) => {
+            setStreamingById((prev) => ({ ...prev, [item.id]: text }));
+            setEvalStageById((prev) => ({
+              ...prev,
+              [item.id]: 'Finalizing Band scores & 7.5+ upgrade...',
+            }));
+          },
+        }
+      );
+
+      if (!result || !result.scores) {
+        throw new Error('The AI evaluation returned an incomplete response. Please try again.');
+      }
+
+      const normalized = normalizeSpeakingEvaluationPayload(result);
+      const nextMap = { ...speakingState.evaluationsById, [item.id]: normalized };
+
+      setSpeakingState((prev) => ({
+        ...prev,
+        evaluationsById: {
+          ...prev.evaluationsById,
+          [item.id]: normalized,
+        },
+      }));
+
+      const nextSet1Done = set1Items.some((i) => Boolean(nextMap[i.id]));
+      const nextSet2Done = set2Items.some((i) => Boolean(nextMap[i.id]));
+      const nextAgg = computeAggregateSpeakingScores(
+        [...set1Items, ...set2Items].map((i) => nextMap[i.id])
+      );
+
+      onRecordAttempt({
+        day: dayPlan.day,
+        skill: 'speaking',
+        title: `Busy Mode 30m Speaking: ${speakingState.set1Topic} & ${speakingState.set2Topic}`,
+        estimatedBand: nextAgg ? nextAgg.overall : normalized.scores.overall,
+        summary: `Set ${item.setNumber} ${item.badgeLabel} (${item.topic}) · Overall ${(nextAgg?.overall ?? normalized.scores.overall).toFixed(1)}`,
+      });
+
+      if (nextSet1Done && nextSet2Done) {
+        onCompleteBusyMode(dayPlan.day, 'speaking_part1');
+      }
+    } catch (err) {
+      setEvalErrorById((prev) => ({
+        ...prev,
+        [item.id]: err instanceof Error ? err.message : 'Unable to analyze audio.',
+      }));
+    } finally {
+      setEvaluatingById((prev) => ({ ...prev, [item.id]: false }));
+      setEvalStageById((prev) => ({ ...prev, [item.id]: null }));
+    }
+  };
+
+  const handleAnalyzeAllActiveSet = async () => {
+    if (activePendingItems.length === 0 || isBatchAnalyzingSet !== null) return;
+    setIsBatchAnalyzingSet(activeSet);
+    try {
+      for (const item of activePendingItems) {
+        await analyzeBusyQuestion(item);
+      }
+    } finally {
+      setIsBatchAnalyzingSet(null);
+    }
+  };
 
   // Option 2: 10-Item Vocabulary & Phrase Review State
   const tenItemDeck: ReviewDeckItem[] = useMemo(() => {
@@ -296,173 +706,6 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
     }
   };
 
-  const handleRefreshPart1Questions = async () => {
-    setIsRefreshingQuestions(true);
-    try {
-      const res = await generateSpeakingPrompt({
-        day: dayPlan.day,
-        phase: dayPlan.phase,
-        part: 1,
-        topic: dayPlan.topic,
-      });
-      if (Array.isArray(res.bullets) && res.bullets.length > 0) {
-        setQuestions(res.bullets.slice(0, 4));
-      }
-    } catch {
-      // Keep existing starter questions silently
-    } finally {
-      setIsRefreshingQuestions(false);
-    }
-  };
-
-  const startRecording = async () => {
-    setRecordError(null);
-    setEvalError(null);
-    setStreamingTranscript(null);
-    if (!timerRunning) setTimerRunning(true);
-
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setRecordError('Microphone recording is not supported in this browser.');
-      return;
-    }
-
-    try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true },
-        });
-      } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      }
-      streamRef.current = stream;
-
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioCtx = new AudioCtx();
-      audioCtxRef.current = audioCtx;
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-      const updateMeter = () => {
-        analyser.getByteFrequencyData(dataArray);
-        const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
-        setMicLevel(Math.min(100, Math.round((avg / 128) * 100)));
-        rafRef.current = requestAnimationFrame(updateMeter);
-      };
-      updateMeter();
-
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
-          : '';
-
-      let recorder: MediaRecorder;
-      try {
-        recorder = preferredMime
-          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 24000 })
-          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
-      } catch {
-        recorder = preferredMime
-          ? new MediaRecorder(stream, { mimeType: preferredMime })
-          : new MediaRecorder(stream);
-      }
-
-      mediaRecorderRef.current = recorder;
-      chunksRef.current = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        setAudioData((prev) => {
-          if (prev?.url) URL.revokeObjectURL(prev.url);
-          return { blob, url };
-        });
-        setMicLevel(0);
-        if (rafRef.current) cancelAnimationFrame(rafRef.current);
-        stream.getTracks().forEach((t) => t.stop());
-        if (audioCtx.state !== 'closed') audioCtx.close().catch(() => {});
-      };
-
-      setSpeakSeconds(0);
-      recorder.start(250);
-      setIsRecording(true);
-    } catch (err) {
-      setRecordError(err instanceof Error ? err.message : 'Microphone permission denied.');
-    }
-  };
-
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    setIsRecording(false);
-  };
-
-  const handleAnalyzePart1 = async () => {
-    if (!audioData?.blob) return;
-    setIsEvaluating(true);
-    setEvalStage('Transcribing & evaluating Part 1 drill...');
-    setStreamingTranscript(null);
-    setEvalError(null);
-    try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const res = reader.result;
-          if (typeof res === 'string') {
-            const idx = res.indexOf(',');
-            resolve(idx >= 0 ? res.slice(idx + 1) : res);
-          } else {
-            reject(new Error('Failed to encode audio.'));
-          }
-        };
-        reader.onerror = () => reject(new Error('Failed to read recorded audio.'));
-        reader.readAsDataURL(audioData.blob);
-      });
-
-      const promptText = `Busy Mode 30m Quick Part 1 Drill on ${dayPlan.topic}:\n${questions.map((q) => `- ${q}`).join('\n')}`;
-      const result = await evaluateSpeakingAudioStream(
-        {
-          audioBase64: base64,
-          mimeType: audioData.blob.type || 'audio/webm',
-          part: 1,
-          prompt: promptText,
-          day: dayPlan.day,
-          phase: dayPlan.phase,
-        },
-        {
-          onTranscript: (t) => {
-            setStreamingTranscript(t);
-            setEvalStage('Transcript ready — scoring pronunciation & Band 7.5+ upgrade...');
-          },
-        }
-      );
-
-      setEvaluation(result);
-      onRecordAttempt({
-        day: dayPlan.day,
-        skill: 'speaking',
-        title: `Busy Mode Part 1: ${dayPlan.topic}`,
-        estimatedBand: Number(result.scores?.overall ?? 5.5),
-        summary: `Quick 30m Drill · Overall ${Number(result.scores?.overall ?? 5.5).toFixed(1)}`,
-      });
-      onCompleteBusyMode(dayPlan.day, 'speaking_part1');
-    } catch (err) {
-      setEvalError(err instanceof Error ? err.message : 'Unable to analyze audio.');
-    } finally {
-      setIsEvaluating(false);
-      setEvalStage(null);
-    }
-  };
-
   const handleReviewCardAction = (newStatus?: 'needs_review' | 'mastered') => {
     if (!timerRunning) setTimerRunning(true);
     if (activeCard?.notebookId && newStatus) {
@@ -484,6 +727,8 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
 
   const isBusyCompleted = Boolean(completion.busyModeCompletedAt);
   const isFullCompleted = Boolean(completion.completedAt);
+  const anyEvaluating = isBatchAnalyzingSet !== null || Object.values(evaluatingById).some(Boolean);
+  const currentSetTopic = activeSet === 1 ? speakingState.set1Topic : speakingState.set2Topic;
 
   return (
     <div className="mt-5 space-y-5">
@@ -501,8 +746,8 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
               )}
             </div>
             <p className="mt-1 text-xs leading-relaxed text-amber-900/90">
-              Complete today’s assigned 30-minute express drill below to protect your streak. You can return anytime to
-              finish the full 2-hour blocks.
+              Complete today’s 30-minute express workout (2 distinct speaking sets across diverse IELTS topics) to protect
+              your streak. Return anytime to finish the full 2-hour blocks.
             </p>
           </div>
 
@@ -538,7 +783,7 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
           <span className="text-slate-500">Day {dayPlan.day} Express Assignment: </span>
           <span className="font-semibold text-slate-900">
             {busyOption === 'speaking_part1'
-              ? 'Quick Speaking Part 1 Drill (~15–30m)'
+              ? '2-Set Diverse Speaking Workout (30m)'
               : `10-Item Notebook Active Recall (${reviewedCount}/10)`}
           </span>
         </div>
@@ -551,240 +796,393 @@ export const BusyModePanel: React.FC<BusyModePanelProps> = ({
         >
           <RefreshCw className="h-3 w-3" />
           <span>
-            Switch to {busyOption === 'speaking_part1' ? 'Notebook Review' : 'Speaking Part 1'}
+            Switch to {busyOption === 'speaking_part1' ? 'Notebook Review' : '30m Speaking Workout'}
           </span>
         </button>
       </div>
 
-      {/* Option 1: Quick Speaking Part 1 Drill */}
+      {/* Option 1: 30-Minute 2-Set Speaking Workout */}
       {busyOption === 'speaking_part1' && (
-        <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/60 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Express Part 1 Interview — {dayPlan.topic}
-              </h3>
-              <p className="text-xs text-slate-500">
-                Phase {dayPlan.phase} ({phaseInfo.targetBand}): Answer these short questions in 2–4 crisp sentences each.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleRefreshPart1Questions}
-              disabled={isRefreshingQuestions}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-700 hover:text-blue-700 disabled:opacity-60"
-            >
-              {isRefreshingQuestions ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              <span>New Questions</span>
-            </button>
-          </div>
-
-          <ul className="space-y-2 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-800">
-            {questions.map((q, idx) => (
-              <li key={idx} className="flex items-start gap-2">
-                <span className="font-mono-tabular text-xs font-semibold text-blue-700">Q{idx + 1}.</span>
-                <span>{q}</span>
-              </li>
-            ))}
-          </ul>
-
-          {/* Compact Recorder */}
-          <div className="rounded-lg border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {!isRecording ? (
-                  <button
-                    type="button"
-                    onClick={startRecording}
-                    disabled={isEvaluating}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
-                  >
-                    <Mic className="h-3.5 w-3.5" />
-                    <span>{audioData ? 'Record New Take' : 'Record Part 1 Drill'}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={stopRecording}
-                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
-                  >
-                    <Square className="h-3.5 w-3.5" />
-                    <span>Stop ({formatTimer(Math.max(0, PART1_LIMIT - speakSeconds))} left)</span>
-                  </button>
-                )}
-
-                <span className="font-mono-tabular text-xs text-slate-500">
-                  Limit 02:00 · Input {micLevel}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onLaunchSpeakingLab(questions.join('\n'))}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-                >
-                  <span>Full Speaking Lab</span>
-                  <ArrowRight className="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-
-            {audioData?.url && !isRecording && (
-              <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
-                <audio controls src={audioData.url} className="w-full" />
-                <button
-                  type="button"
-                  onClick={handleAnalyzePart1}
-                  disabled={isEvaluating}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-                >
-                  {isEvaluating ? (
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
+          {/* Set Switcher Tabs (Set 1 vs Set 2) */}
+          <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 md:flex-row md:items-center">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 flex-1">
+              <button
+                type="button"
+                onClick={() => {
+                  stopExaminer();
+                  setActiveSet(1);
+                }}
+                className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition-colors ${
+                  activeSet === 1
+                    ? 'border-blue-600 bg-white ring-2 ring-blue-100'
+                    : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-700">
+                    Set 1 · Part 1 Rapid-Fire (~12m)
+                  </div>
+                  <div className="truncate text-sm font-bold text-slate-900">{speakingState.set1Topic}</div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-mono-tabular text-xs font-semibold text-slate-700">
+                  {set1Summary ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>{evalStage || 'Analyzing Part 1 Drill...'}</span>
+                      <Check className="h-3 w-3 text-emerald-700" />
+                      <span className="text-emerald-800">{set1Summary.overall.toFixed(1)}</span>
                     </>
                   ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5" />
-                      <span>Analyze & Complete Busy Mode</span>
-                    </>
+                    <span>
+                      {set1Items.filter((i) => Boolean(audioById[i.id])).length}/{set1Items.length}
+                    </span>
                   )}
-                </button>
-              </div>
-            )}
+                </span>
+              </button>
 
-            {recordError && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{recordError}</span>
-              </div>
-            )}
-            {evalError && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{evalError}</span>
-              </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  stopExaminer();
+                  setActiveSet(2);
+                }}
+                className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition-colors ${
+                  activeSet === 2
+                    ? 'border-blue-600 bg-white ring-2 ring-blue-100'
+                    : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">
+                    Set 2 ·{' '}
+                    {speakingState.set2Format === 'part2_3'
+                      ? 'Part 2 + Part 3 Mini-Drill (~18m)'
+                      : 'Part 1 Second Theme (~15m)'}
+                  </div>
+                  <div className="truncate text-sm font-bold text-slate-900">{speakingState.set2Topic}</div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-mono-tabular text-xs font-semibold text-slate-700">
+                  {set2Summary ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-700" />
+                      <span className="text-emerald-800">{set2Summary.overall.toFixed(1)}</span>
+                    </>
+                  ) : (
+                    <span>
+                      {set2Items.filter((i) => Boolean(audioById[i.id])).length}/{set2Items.length}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </div>
           </div>
 
-          {isEvaluating && streamingTranscript && (
-            <div className="rounded-lg border border-blue-200 bg-white p-4">
-              <div className="text-xs font-semibold text-blue-700">Live Transcript (Finalizing Band 7.5+ feedback...)</div>
-              <p className="mt-1 font-serif-passage text-sm text-slate-800">“{streamingTranscript}”</p>
+          {/* Active Set Controls: Topic Selector, Format Toggle (for Set 2), New Diverse Questions */}
+          <div className="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4 lg:flex-row lg:items-center">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-900">
+                  {activeSet === 1
+                    ? `Set 1: Part 1 Interview (4 Questions)`
+                    : speakingState.set2Format === 'part2_3'
+                      ? `Set 2: Part 2 Cue Card + Part 3 Follow-Ups`
+                      : `Set 2: Part 1 Rapid-Fire Theme B (4 Questions)`}
+                </span>
+                <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-800">
+                  Diverse Topic (Beyond Day {dayPlan.day}: {dayPlan.topic})
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Phase {dayPlan.phase} ({phaseInfo.targetBand}): Record & analyze each question individually for targeted feedback.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {activeSet === 2 && (
+                <div className="flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSpeakingState((prev) => ({ ...prev, set2Format: 'part2_3' }))
+                    }
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      speakingState.set2Format === 'part2_3'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Part 2+3 Drill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSpeakingState((prev) => ({ ...prev, set2Format: 'part1_b' }))
+                    }
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      speakingState.set2Format === 'part1_b'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Part 1 (4 Qs)
+                  </button>
+                </div>
+              )}
+
+              <select
+                aria-label={`Choose topic for Set ${activeSet}`}
+                value={
+                  DIVERSE_IELTS_SPEAKING_TOPICS.find((t) => t.topic === currentSetTopic)?.id || ''
+                }
+                onChange={(e) => {
+                  const found = DIVERSE_IELTS_SPEAKING_TOPICS.find((t) => t.id === e.target.value);
+                  if (found) handleRefreshSetQuestions(activeSet, found);
+                }}
+                disabled={isRefreshingSet[activeSet] || anyEvaluating}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-700 disabled:opacity-60"
+              >
+                <option value="" disabled>
+                  Select IELTS Topic...
+                </option>
+                {DIVERSE_IELTS_SPEAKING_TOPICS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.topic}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => handleRefreshSetQuestions(activeSet)}
+                disabled={isRefreshingSet[activeSet] || anyEvaluating}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:border-blue-700 hover:text-blue-700 disabled:opacity-60"
+              >
+                {isRefreshingSet[activeSet] ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Shuffle className="h-3.5 w-3.5" />
+                )}
+                <span>New Questions (New Topic)</span>
+              </button>
+            </div>
+          </div>
+
+          {refreshError && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{refreshError}</span>
             </div>
           )}
 
-          {evaluation && evaluation.scores && (
-            <div className="space-y-4 rounded-lg border border-emerald-200 bg-white p-4">
+          {/* Batch Analyze Bar for Active Set */}
+          {activePendingItems.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-2.5">
+              <span className="text-xs font-medium text-blue-900">
+                You have {activePendingItems.length} recorded answer(s) in Set {activeSet} ready for AI scoring.
+              </span>
+              <button
+                type="button"
+                onClick={handleAnalyzeAllActiveSet}
+                disabled={anyEvaluating || Boolean(activeRecordingId)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {isBatchAnalyzingSet === activeSet ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Analyzing Set {activeSet}...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5" />
+                    <span>Analyze All Recorded ({activePendingItems.length})</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Pre-Task Strategy & Blueprint Drawer */}
+          <TaskBlueprintDrawer
+            key={
+              activeSet === 1
+                ? 'busy-p1'
+                : speakingState.set2Format === 'part2_3'
+                  ? 'busy-p2'
+                  : 'busy-p1b'
+            }
+            blueprint={getSpeakingBlueprint(
+              activeSet === 2 && speakingState.set2Format === 'part2_3' ? 2 : 1
+            )}
+            enableAudioToolkit
+          />
+
+          {/* Minimalist Examiner Voice & Listening Mode Toggles */}
+          <ExaminerVoiceControlsBar
+            examListeningMode={examListeningMode}
+            onToggleExamListeningMode={() => setExamListeningMode((v) => !v)}
+            autoReadEnabled={autoReadEnabled}
+            onToggleAutoRead={() => setAutoReadEnabled((v) => !v)}
+            isSpeaking={Boolean(speakingKey)}
+            onStopSpeaking={stopExaminer}
+          />
+
+          {/* Individual Question Answer & Recording Cards for Active Set */}
+          <div className="space-y-4">
+            {activeSetItems.map((item) => {
+              const speechText = item.cueBullets?.length
+                ? `${item.questionText}. You should say: ${item.cueBullets.join(', ')}`
+                : item.questionText;
+              return (
+                <SpeakingQuestionCard
+                  key={item.id}
+                  badgeLabel={item.badgeLabel}
+                  questionText={item.questionText}
+                  cueBullets={item.cueBullets}
+                  part={item.part}
+                  timeLimitSeconds={item.timeLimit}
+                  audio={audioById[item.id]}
+                  isRecordingThis={activeRecordingId === item.id}
+                  isRecordingOther={Boolean(activeRecordingId && activeRecordingId !== item.id)}
+                  elapsedSeconds={activeRecordingId === item.id ? elapsedSeconds : 0}
+                  micLevel={activeRecordingId === item.id ? micLevel : 0}
+                  recordError={recordErrorById[item.id]}
+                  limitNotice={limitNoticeById[item.id]}
+                  evaluation={speakingState.evaluationsById[item.id] ?? null}
+                  isEvaluating={Boolean(evaluatingById[item.id])}
+                  evalStage={evalStageById[item.id]}
+                  streamingTranscript={streamingById[item.id]}
+                  evalError={evalErrorById[item.id]}
+                  lessonContext={`Day ${dayPlan.day} Busy Mode · ${item.topic}`}
+                  notebookTag={`Speaking Part ${item.part} · Busy Mode`}
+                  showPrepTimer={item.part === 2}
+                  prepRemaining={item.part === 2 ? prepRemaining : undefined}
+                  examListeningMode={examListeningMode}
+                  isSpeakingQuestion={speakingKey === item.id}
+                  onSpeakQuestion={() => speakExaminer(item.id, speechText)}
+                  onStartPrepTimer={item.part === 2 ? () => setPrepRemaining(60) : undefined}
+                  onStartRecord={() => {
+                    if (!timerRunning) setTimerRunning(true);
+                    startRecording(item.id, item.timeLimit);
+                  }}
+                  onStopRecord={stopRecording}
+                  onAnalyze={() => analyzeBusyQuestion(item)}
+                  onSaveToNotebook={onSaveToNotebook}
+                  isSavedTerm={isSavedTerm}
+                />
+              );
+            })}
+          </div>
+
+          {/* Switch between Set 1 and Set 2 CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onLaunchSpeakingLab(speakingState.set1Questions.join('\n'))}
+                className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+              >
+                <span>Open Full Speaking Lab</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            </div>
+            {activeSet === 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  stopExaminer();
+                  setActiveSet(2);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                <span>Continue to Set 2 ({speakingState.set2Topic})</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  stopExaminer();
+                  setActiveSet(1);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-700 hover:text-blue-700"
+              >
+                <span>Back to Set 1</span>
+              </button>
+            )}
+          </div>
+
+          {/* Overall 30-Minute Busy Mode Summary Card */}
+          {overallBusySummary && (
+            <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
                   <div className="text-xs font-semibold text-emerald-700">
-                    Busy Mode Complete — Day {dayPlan.day} Kept Alive
+                    {isBusyCompleted
+                      ? `Busy Mode Complete — Day ${dayPlan.day} Kept Alive`
+                      : `30-Minute Speaking Progress (${overallBusySummary.count} answers analyzed)`}
                   </div>
-                  <div className="text-sm font-bold text-slate-900">
-                    Instant Part 1 Band Estimate:{' '}
+                  <div className="mt-0.5 text-base font-bold text-slate-900">
+                    Overall Busy Mode Band Estimate:{' '}
                     <span className="font-mono-tabular text-blue-700">
-                      {Number(evaluation.scores.overall).toFixed(1)}
+                      {overallBusySummary.overall.toFixed(1)}
                     </span>
                   </div>
                 </div>
-                <span className="font-mono-tabular text-xs text-slate-500">
-                  Pron {Number(evaluation.scores.pronunciation).toFixed(1)} · Lexical{' '}
-                  {Number(evaluation.scores.lexicalResource).toFixed(1)}
+                {!isBusyCompleted && (
+                  <button
+                    type="button"
+                    onClick={() => onCompleteBusyMode(dayPlan.day, 'speaking_part1')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Complete 30m Speaking & Protect Streak</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  { label: 'Fluency & Coherence', value: overallBusySummary.fluencyCoherence },
+                  { label: 'Lexical Resource', value: overallBusySummary.lexicalResource },
+                  { label: 'Grammatical Range', value: overallBusySummary.grammaticalRange },
+                  { label: 'Pronunciation', value: overallBusySummary.pronunciation },
+                ].map((m) => (
+                  <div key={m.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className="text-[11px] text-slate-600">{m.label}</div>
+                    <div className="mt-0.5 font-mono-tabular text-lg font-bold text-slate-900">
+                      {m.value.toFixed(1)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                <span>
+                  Set 1 ({speakingState.set1Topic}):{' '}
+                  <strong className="font-mono-tabular text-slate-900">
+                    {set1Summary ? `Band ${set1Summary.overall.toFixed(1)} (${set1Summary.count}/${set1Items.length})` : 'Pending'}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Set 2 ({speakingState.set2Topic}):{' '}
+                  <strong className="font-mono-tabular text-slate-900">
+                    {set2Summary ? `Band ${set2Summary.overall.toFixed(1)} (${set2Summary.count}/${set2Items.length})` : 'Pending'}
+                  </strong>
                 </span>
               </div>
-
-              <div className="text-xs text-slate-700">
-                <span className="font-semibold">Transcript:</span> “{evaluation.transcript}”
-              </div>
-
-              {(evaluation.pronunciation?.issues ?? []).length > 0 && (
-                <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-xs font-semibold text-slate-700">Pronunciation & IPA Focus</div>
-                  {evaluation.pronunciation.issues.slice(0, 3).map((issue, idx) => (
-                    <div key={idx} className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-900">{issue.word}</span>
-                      <span className="font-mono-tabular text-blue-700">{issue.targetIPA}</span>
-                      <button
-                        type="button"
-                        onClick={() => speakText(issue.word)}
-                        className="rounded p-0.5 text-slate-400 hover:text-blue-700"
-                        aria-label={`Hear ${issue.word}`}
-                      >
-                        <Volume2 className="h-3 w-3" />
-                      </button>
-                      <span className="text-slate-600">— {issue.tip}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3">
-                <div className="text-xs font-semibold text-emerald-800">Band 7.5+ Enhanced Version</div>
-                <p className="mt-1 font-serif-passage text-sm leading-relaxed text-slate-900">
-                  {evaluation.enhancedVersion?.text}
-                </p>
-              </div>
-
-              {(evaluation.enhancedVersion?.highlights ?? []).length > 0 && (
-                <div className="space-y-2">
-                  {evaluation.enhancedVersion.highlights.slice(0, 3).map((hl, idx) => {
-                    const saved = isSavedTerm(hl.upgraded);
-                    return (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <span className="text-slate-400 line-through">{hl.original}</span> →{' '}
-                          <span className="font-semibold text-slate-900">{hl.upgraded}</span>{' '}
-                          <span className="font-mono-tabular text-slate-500">{hl.ipa}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSaveToNotebook({
-                              term: hl.upgraded,
-                              tag: `Speaking Part 1 · Busy Mode`,
-                              ipa: hl.ipa,
-                              synonyms: Array.isArray(hl.synonyms) ? hl.synonyms : [],
-                              example: hl.example,
-                              lessonContext: `Day ${dayPlan.day} Busy Mode`,
-                            })
-                          }
-                          disabled={saved}
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
-                            saved
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                              : 'border-slate-300 bg-white text-slate-700 hover:border-blue-700'
-                          }`}
-                        >
-                          {saved ? <CheckCircle2 className="h-3 w-3" /> : <BookmarkPlus className="h-3 w-3" />}
-                          <span>{saved ? 'Saved' : 'Save'}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           )}
 
-          {!evaluation && (
+          {!isBusyCompleted && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
-              <span>Practiced aloud offline or finished in Speaking Lab?</span>
+              <span>Practiced aloud offline or finished in Full Speaking Lab?</span>
               <button
                 type="button"
                 onClick={() => onCompleteBusyMode(dayPlan.day, 'speaking_part1')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:border-emerald-700 hover:text-emerald-700"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Mark Part 1 Busy Mode Complete</span>
+                <span>Mark Speaking Busy Mode Complete</span>
               </button>
             </div>
           )}

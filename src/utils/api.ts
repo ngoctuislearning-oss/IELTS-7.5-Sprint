@@ -1,12 +1,16 @@
 import {
   DailyLessonPack,
   ListeningExercise,
+  ListeningFormat,
   ListeningGradeResult,
   PhaseNumber,
   ReadingExercise,
   ReadingGradeResult,
   SpeakingEvaluation,
   WritingEvaluation,
+  WritingTask1Format,
+  WritingTask1VisualSpec,
+  WritingTask2Category,
 } from '../types';
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -49,6 +53,9 @@ export function generateSpeakingPrompt(params: {
   phase: PhaseNumber;
   part: 1 | 2 | 3;
   topic: string;
+  questionCount?: number;
+  avoidQuestions?: string[];
+  angle?: string;
 }): Promise<SpeakingPromptResponse> {
   return postJson<SpeakingPromptResponse>('/api/speaking/generate-prompt', params);
 }
@@ -162,11 +169,14 @@ export async function evaluateSpeakingAudioStream(
 
 export interface WritingPromptResponse {
   taskType: 'task1' | 'task2';
+  task1Format?: WritingTask1Format;
+  task2Type?: WritingTask2Category;
   title: string;
   prompt: string;
   recommendedMinutes: number;
   minWords: number;
   structuralTips: string[];
+  visualSpec?: WritingTask1VisualSpec;
   dataTable: {
     caption: string;
     headers: string[];
@@ -179,6 +189,8 @@ export function generateWritingPrompt(params: {
   phase: PhaseNumber;
   taskType: 'task1' | 'task2';
   topic: string;
+  task1Format?: WritingTask1Format | 'auto';
+  task2Type?: WritingTask2Category | 'auto';
 }): Promise<WritingPromptResponse> {
   return postJson<WritingPromptResponse>('/api/writing/generate-prompt', params);
 }
@@ -214,6 +226,7 @@ export function generateListeningExercise(params: {
   phase: PhaseNumber;
   topic: string;
   section?: number;
+  format?: ListeningFormat | 'auto';
 }): Promise<ListeningExercise> {
   return postJson<ListeningExercise>('/api/listening/generate', params);
 }
