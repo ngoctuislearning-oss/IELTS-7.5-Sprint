@@ -95,8 +95,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -104,9 +104,44 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            maxSize: 450000,
+            groups: [
+              {
+                name: 'firebase-transport',
+                test: /node_modules\/(@grpc|protobufjs|@firebase\/webchannel-wrapper|@firebase\/database)/,
+              },
+              {
+                name: 'firebase-firestore',
+                test: /node_modules\/(@?firebase\/firestore)/,
+              },
+              {
+                name: 'firebase-auth',
+                test: /node_modules\/(@?firebase\/auth|@?firebase\/app|@?firebase\/util|@?firebase\/component|@?firebase\/logger)/,
+              },
+              {
+                name: 'motion',
+                test: /node_modules\/(motion|framer-motion)/,
+              },
+              {
+                name: 'lucide-icons',
+                test: /node_modules\/lucide-react/,
+              },
+              {
+                name: 'react-vendor',
+                test: /node_modules\/(react|react-dom|scheduler)/,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
