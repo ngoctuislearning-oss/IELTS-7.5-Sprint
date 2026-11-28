@@ -1,0 +1,6 @@
+{
+  "name": "IELTS 7.5 Sprint (90-Day 2h/Day Plan)",
+  "description": "A calibrated 90-day, max 2-hour/day IELTS Band 5.0 to 7.5 learning curriculum with AI-evaluated Speaking, Writing, Reading, Listening, and a Vocabulary & Phrase Notebook.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
