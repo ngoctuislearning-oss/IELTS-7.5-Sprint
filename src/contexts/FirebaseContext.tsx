@@ -7,6 +7,7 @@ interface FirebaseContextValue {
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
+  unauthorizedDomain: string | null;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
@@ -19,6 +20,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(
@@ -37,6 +39,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const signInWithGoogle = async () => {
     setAuthError(null);
+    setUnauthorizedDomain(null);
     setAuthLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -50,7 +53,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } else if (code === 'auth/popup-blocked') {
         setAuthError('Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.');
       } else if (code === 'auth/unauthorized-domain') {
-        setAuthError('This domain is not authorized for Google Sign-In in Firebase Console yet.');
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setUnauthorizedDomain(host || null);
+        setAuthError(
+          host
+            ? `Domain "${host}" is not authorized for Google Sign-In in Firebase Console yet.`
+            : 'This domain is not authorized for Google Sign-In in Firebase Console yet.'
+        );
       } else {
         setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.');
       }
@@ -71,7 +80,10 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const clearAuthError = () => setAuthError(null);
+  const clearAuthError = () => {
+    setAuthError(null);
+    setUnauthorizedDomain(null);
+  };
 
   return (
     <FirebaseContext.Provider
@@ -80,6 +92,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authReady,
         authLoading,
         authError,
+        unauthorizedDomain,
         signInWithGoogle,
         signOutUser,
         clearAuthError,

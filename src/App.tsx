@@ -117,6 +117,7 @@ export default function App() {
     authReady,
     authLoading,
     authError,
+    unauthorizedDomain,
     signInWithGoogle,
     signOutUser,
     clearAuthError,
@@ -735,8 +736,36 @@ export default function App() {
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 md:py-8 lg:px-8">
         {authError && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
-            <span>{authError}</span>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+            <div className="space-y-1">
+              <div className="font-medium">{authError}</div>
+              {unauthorizedDomain && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-red-800">
+                  <span>Add this domain in Firebase Console → Authentication → Settings → Authorized domains:</span>
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-red-900 border border-red-200">
+                    {unauthorizedDomain}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(unauthorizedDomain);
+                      showToast(`Copied "${unauthorizedDomain}"`);
+                    }}
+                    className="rounded border border-red-300 bg-white px-2 py-0.5 font-semibold text-red-900 hover:bg-red-100"
+                  >
+                    Copy domain
+                  </button>
+                  <a
+                    href="https://console.firebase.google.com/project/gen-lang-client-0953118171/authentication/settings"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold underline hover:text-red-950"
+                  >
+                    Open Firebase Auth Settings ↗
+                  </a>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={clearAuthError}
