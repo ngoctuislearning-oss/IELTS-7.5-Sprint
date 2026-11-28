@@ -5,8 +5,8 @@ import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const PORT = Number(process.env.PORT) || 3000;
-const PRIMARY_MODEL = 'gemini-3.8-flash';
-const FALLBACK_MODEL = 'gemini-4-hydrogen';
+const PRIMARY_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODEL = 'gemini-2.5-flash';
 const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 let preferredModel = PRIMARY_MODEL;
 let transcribeFallbackOnly = false;
@@ -25,8 +25,8 @@ const ALLOWED_AUDIO_MIMES = new Set([
 ]);
 
 function getAIClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets.');
   }
   return new GoogleGenAI({
@@ -70,6 +70,12 @@ function formatClientError(err: unknown): { status: number; message: string } {
       message: 'API rate limit reached. Please wait a moment and try again.',
     };
   }
+  if (status === 404) {
+    return {
+      status: 404,
+      message: 'The configured Gemini model was not found for this API key. Please verify model availability or your GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
   if (rawMessage.includes('GEMINI_API_KEY is not configured')) {
     return { status: 500, message: rawMessage };
   }
@@ -94,7 +100,7 @@ async function generateJsonWithGemini<T>(params: {
 
   let lastError: unknown;
   for (const model of modelsToTry) {
-    let useThinkingConfig = true;
+    let useThinkingConfig = model.startsWith('gemini-3') || model.startsWith('gemini-4');
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const config: Record<string, unknown> = {
@@ -372,7 +378,7 @@ If Part 3: give 3 abstract analytical discussion questions building on the topic
     const fallbackModels =
       preferredModel === FALLBACK_MODEL ? [FALLBACK_MODEL] : [PRIMARY_MODEL, FALLBACK_MODEL];
     for (const model of fallbackModels) {
-      let useThinkingConfig = true;
+      let useThinkingConfig = model.startsWith('gemini-3') || model.startsWith('gemini-4');
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const config: Record<string, unknown> = {};
@@ -1186,6 +1192,10 @@ Return:
       const formatted = formatClientError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {
