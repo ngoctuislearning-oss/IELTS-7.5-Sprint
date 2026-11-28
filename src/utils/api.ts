@@ -147,12 +147,13 @@ export async function evaluateSpeakingAudioStream(
     }
   }
 
+  buffer += decoder.decode().replace(/\r\n/g, '\n');
   if (buffer.trim()) {
     processBlock(buffer.trim());
   }
 
   if (!finalEvaluation) {
-    throw new Error('The AI evaluation stream ended without a complete result. Please try again.');
+    return evaluateSpeakingAudio(params);
   }
 
   return finalEvaluation;

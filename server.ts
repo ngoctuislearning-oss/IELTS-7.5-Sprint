@@ -6,10 +6,10 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const PORT = Number(process.env.PORT) || 3000;
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 let preferredModel = PRIMARY_MODEL;
-let transcribeFallbackOnly = false;
+let transcribeAvailable = true;
 
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/webm',
@@ -73,7 +73,7 @@ function formatClientError(err: unknown): { status: number; message: string } {
   if (status === 404) {
     return {
       status: 404,
-      message: 'The configured Gemini model was not found for this API key. Please verify model availability or your GEMINI_API_KEY in Settings > Secrets.',
+      message: `Gemini model not found (404): ${rawMessage}`,
     };
   }
   if (rawMessage.includes('GEMINI_API_KEY is not configured')) {
@@ -99,6 +99,7 @@ async function generateJsonWithGemini<T>(params: {
     preferredModel === FALLBACK_MODEL ? [FALLBACK_MODEL] : [PRIMARY_MODEL, FALLBACK_MODEL];
 
   let lastError: unknown;
+  const errorTrace: string[] = [];
   for (const model of modelsToTry) {
     let useThinkingConfig = model.startsWith('gemini-3') || model.startsWith('gemini-4');
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -137,6 +138,8 @@ async function generateJsonWithGemini<T>(params: {
         lastError = err;
         const status = getErrorStatus(err);
         const msg = err instanceof Error ? err.message : '';
+        errorTrace.push(`${model}(${status ?? 'err'}): ${msg.slice(0, 180)}`);
+        console.error(`[Gemini Error] model=${model} status=${status ?? 'unknown'} msg=${msg}`);
         if (status === 404 && model === PRIMARY_MODEL) {
           preferredModel = FALLBACK_MODEL;
           break;
@@ -155,6 +158,9 @@ async function generateJsonWithGemini<T>(params: {
         break;
       }
     }
+  }
+  if (errorTrace.length > 1 && lastError instanceof Error) {
+    lastError.message = errorTrace.join(' | ');
   }
   throw lastError;
 }
@@ -352,64 +358,27 @@ If Part 3: give 3 abstract analytical discussion questions building on the topic
   }
 
   async function transcribeAudioFast(audioPart: { inlineData: { mimeType: string; data: string } }): Promise<string> {
+    if (!transcribeAvailable) return '';
     const ai = getAIClient();
     const prompt = {
       text: 'Transcribe this IELTS Speaking audio verbatim in English. Include exact words spoken without commentary. Return only the transcript text.',
     };
 
-    if (!transcribeFallbackOnly) {
-      try {
-        const res = await ai.models.generateContent({
-          model: TRANSCRIBE_MODEL,
-          contents: [{ role: 'user', parts: [audioPart, prompt] }] as never,
-        });
-        const text = (res.text ?? '').trim();
-        if (text) return text;
-      } catch (err) {
-        const status = getErrorStatus(err);
-        if (status === 404 || status === 400) {
-          transcribeFallbackOnly = true;
-        } else if (status === 403) {
-          throw err;
-        }
+    try {
+      const res = await ai.models.generateContent({
+        model: TRANSCRIBE_MODEL,
+        contents: [{ role: 'user', parts: [audioPart, prompt] }] as never,
+      });
+      return (res.text ?? '').trim();
+    } catch (err) {
+      const status = getErrorStatus(err);
+      if (status === 404 || status === 400) {
+        transcribeAvailable = false;
+      } else if (status === 403) {
+        throw err;
       }
+      return '';
     }
-
-    const fallbackModels =
-      preferredModel === FALLBACK_MODEL ? [FALLBACK_MODEL] : [PRIMARY_MODEL, FALLBACK_MODEL];
-    for (const model of fallbackModels) {
-      let useThinkingConfig = model.startsWith('gemini-3') || model.startsWith('gemini-4');
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const config: Record<string, unknown> = {};
-          if (useThinkingConfig) {
-            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-          }
-          const res = await ai.models.generateContent({
-            model,
-            contents: [{ role: 'user', parts: [audioPart, prompt] }] as never,
-            config: config as never,
-          });
-          const text = (res.text ?? '').trim();
-          if (text) return text;
-          break;
-        } catch (err) {
-          const status = getErrorStatus(err);
-          const msg = err instanceof Error ? err.message : '';
-          if (status === 404 && model === PRIMARY_MODEL) {
-            preferredModel = FALLBACK_MODEL;
-            break;
-          }
-          if ((status === 400 || msg.includes('thinking')) && useThinkingConfig) {
-            useThinkingConfig = false;
-            continue;
-          }
-          if (status === 403) throw err;
-          break;
-        }
-      }
-    }
-    return '';
   }
 
   async function analyzeSpeakingAudioLean(params: {
@@ -424,10 +393,11 @@ If Part 3: give 3 abstract analytical discussion questions building on the topic
 Prompt: "${params.promptText}"
 
 Respond concisely in clear English (keep strings tight and high-ROI):
-1. Pronunciation & Delivery: catch dropped endings (/s/, /z/, /t/, /d/, /ed/), word stress, or flat intonation. Give 2–3 key issues with IPA and a <=15-word tip.
-2. Score 4 IELTS criteria realistically (4.5–9.0 in 0.5 steps) + Overall Band, with 1 concise sentence (<=22 words) per criterion.
-3. Write a crisp Band 7.5–8.0 Enhanced Version keeping the learner's exact original ideas intact.
-4. Give 3 high-impact phrase highlights (original -> upgraded, <=14-word reason, IPA, 2–3 synonyms, 1 concise IELTS example).`,
+1. transcript: Verbatim English transcript of what the speaker said (or empty string if no speech detected).
+2. Pronunciation & Delivery: catch dropped endings (/s/, /z/, /t/, /d/, /ed/), word stress, or flat intonation. Give 2–3 key issues with IPA and a <=15-word tip.
+3. Score 4 IELTS criteria realistically (4.5–9.0 in 0.5 steps) + Overall Band, with 1 concise sentence (<=22 words) per criterion.
+4. Write a crisp Band 7.5–8.0 Enhanced Version keeping the learner's exact original ideas intact.
+5. Give 3 high-impact phrase highlights (original -> upgraded, <=14-word reason, IPA, 2–3 synonyms, 1 concise IELTS example).`,
     };
 
     return generateJsonWithGemini<Record<string, unknown>>({
@@ -437,6 +407,7 @@ Respond concisely in clear English (keep strings tight and high-ROI):
       responseSchema: {
         type: Type.OBJECT,
         properties: {
+          transcript: { type: Type.STRING },
           pronunciation: {
             type: Type.OBJECT,
             properties: {
@@ -502,7 +473,7 @@ Respond concisely in clear English (keep strings tight and high-ROI):
             required: ['text', 'highlights'],
           },
         },
-        required: ['pronunciation', 'scores', 'criteriaFeedback', 'enhancedVersion'],
+        required: ['transcript', 'pronunciation', 'scores', 'criteriaFeedback', 'enhancedVersion'],
       },
     });
   }
@@ -522,9 +493,12 @@ Respond concisely in clear English (keep strings tight and high-ROI):
     const rawPron = (raw.pronunciation ?? {}) as Record<string, unknown>;
     const rawFeedback = (raw.criteriaFeedback ?? {}) as Record<string, unknown>;
     const rawEnhanced = (raw.enhancedVersion ?? {}) as Record<string, unknown>;
+    const finalTranscript =
+      transcriptText.trim() ||
+      (typeof raw.transcript === 'string' ? raw.transcript.trim() : '');
 
     return {
-      transcript: transcriptText.trim() ? transcriptText.trim() : '(No clear speech detected in recording.)',
+      transcript: finalTranscript ? finalTranscript : '(No clear speech detected in recording.)',
       pronunciation: {
         summary: typeof rawPron.summary === 'string' ? rawPron.summary : 'Pronunciation feedback generated.',
         intonationAndStress: typeof rawPron.intonationAndStress === 'string' ? rawPron.intonationAndStress : '',
@@ -595,17 +569,26 @@ Respond concisely in clear English (keep strings tight and high-ROI):
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     let closed = false;
-    req.on('close', () => {
-      closed = true;
+    res.on('close', () => {
+      if (!res.writableFinished) {
+        closed = true;
+      }
     });
 
     const sendEvent = (event: string, data: unknown) => {
       if (closed || res.writableEnded) return;
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
+
+    const heartbeat = setInterval(() => {
+      if (!closed && !res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, 8000);
 
     sendEvent('status', { stage: 'processing' });
 
@@ -645,6 +628,8 @@ Respond concisely in clear English (keep strings tight and high-ROI):
       const formatted = formatClientError(err);
       sendEvent('error', { message: formatted.message });
       if (!res.writableEnded) res.end();
+    } finally {
+      clearInterval(heartbeat);
     }
   });
 
