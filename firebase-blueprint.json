@@ -1,0 +1,310 @@
+{
+  "entities": {
+    "UserSprintProfile": {
+      "title": "UserSprintProfile",
+      "description": "Authenticated learner profile and daily streak state for cross-device 90-day IELTS synchronization.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Learner display name from Google profile.",
+          "maxLength": 120
+        },
+        "streak": {
+          "type": "object",
+          "description": "Current and longest streak counters, active/frozen ISO dates, and weekly freeze budget."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last synced."
+        }
+      },
+      "required": ["ownerId", "displayName", "streak", "createdAt", "updatedAt"]
+    },
+    "DayCompletionDoc": {
+      "title": "DayCompletionDoc",
+      "description": "Completion state for a single day (1-90) including completed blocks, busy mode status, and logged minutes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "day": {
+          "type": "integer",
+          "description": "Curriculum day number from 1 to 90."
+        },
+        "completedBlockIds": {
+          "type": "array",
+          "description": "List of completed block IDs for this day."
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "ISO timestamp when full session blocks completed, or empty string.",
+          "maxLength": 64
+        },
+        "busyModeCompletedAt": {
+          "type": "string",
+          "description": "ISO timestamp when busy mode completed, or empty string.",
+          "maxLength": 64
+        },
+        "busyModeOption": {
+          "type": "string",
+          "enum": ["", "speaking_part1", "notebook_10"],
+          "description": "Selected Busy Mode drill option.",
+          "maxLength": 32
+        },
+        "minutesLogged": {
+          "type": "integer",
+          "description": "Study minutes logged on this day (0-600)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "day",
+        "completedBlockIds",
+        "completedAt",
+        "busyModeCompletedAt",
+        "busyModeOption",
+        "minutesLogged",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotebookEntryDoc": {
+      "title": "NotebookEntryDoc",
+      "description": "Saved IELTS vocabulary or phrase card synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "term": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ipa": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "synonyms": {
+          "type": "array"
+        },
+        "example": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "lessonContext": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["needs_review", "mastered"],
+          "maxLength": 20
+        },
+        "createdAtISO": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "lastReviewedAtISO": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "term",
+        "tag",
+        "ipa",
+        "synonyms",
+        "example",
+        "lessonContext",
+        "status",
+        "createdAtISO",
+        "lastReviewedAtISO",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttemptRecordDoc": {
+      "title": "AttemptRecordDoc",
+      "description": "Graded practice or Test Bank attempt summary with estimated IELTS Band.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "day": {
+          "type": "integer"
+        },
+        "skill": {
+          "type": "string",
+          "enum": ["speaking", "writing", "reading", "listening"],
+          "maxLength": 20
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "estimatedBand": {
+          "type": "number"
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "testBankKey": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "day",
+        "skill",
+        "title",
+        "estimatedBand",
+        "timestamp",
+        "summary",
+        "testBankKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyLessonPackDoc": {
+      "title": "DailyLessonPackDoc",
+      "description": "Cached AI-generated daily warmup, target expressions, and block prompts for a sprint day.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "day": {
+          "type": "integer"
+        },
+        "generatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "warmupTip": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "grammarOrDeliveryTarget": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "targetExpressions": {
+          "type": "array"
+        },
+        "blockPrompts": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "day",
+        "generatedAt",
+        "warmupTip",
+        "grammarOrDeliveryTarget",
+        "targetExpressions",
+        "blockPrompts",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSprintProfile" },
+      "description": "Private learner root profile and streak state, readable and writable only by the verified owner."
+    },
+    "/users/{userId}/dayCompletions/{dayId}": {
+      "schema": { "$ref": "#/entities/DayCompletionDoc" },
+      "description": "Per-day completion records (Day 1 to Day 90) owned by userId."
+    },
+    "/users/{userId}/notebook/{entryId}": {
+      "schema": { "$ref": "#/entities/NotebookEntryDoc" },
+      "description": "User vocabulary and academic phrase notebook entries."
+    },
+    "/users/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/AttemptRecordDoc" },
+      "description": "Skill lab and Cambridge Test Bank attempt history."
+    },
+    "/users/{userId}/dailyPacks/{dayId}": {
+      "schema": { "$ref": "#/entities/DailyLessonPackDoc" },
+      "description": "Cached daily lesson packs per day."
+    }
+  }
+}

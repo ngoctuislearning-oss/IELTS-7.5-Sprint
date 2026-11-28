@@ -13,6 +13,7 @@ interface BackupModalProps {
   streak: StreakState;
   onImport: (data: SprintBackupData) => void;
   onResetAll: () => void;
+  syncAccountEmail?: string | null;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
@@ -25,6 +26,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   streak,
   onImport,
   onResetAll,
+  syncAccountEmail,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -85,7 +87,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               Progress Backup & Restore
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Your study data is saved automatically in this browser. Export a JSON snapshot anytime for safekeeping.
+              {syncAccountEmail
+                ? `Synced automatically across devices via Google (${syncAccountEmail}). You can also export a JSON snapshot anytime.`
+                : 'Your study data is saved automatically in this browser. Sign in with Google to sync across devices, or export a JSON snapshot.'}
             </p>
           </div>
           <button

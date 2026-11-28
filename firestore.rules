@@ -1,0 +1,391 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasValidParentProfile(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasValidParentProfileOrBatch(userId) {
+      return hasValidParentProfile(userId) ||
+        getAfter(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // Validation Blueprint: Streak Map
+    function isValidStreakMap(s) {
+      return s is map &&
+        s.keys().hasAll([
+          'currentStreak',
+          'longestStreak',
+          'activeDates',
+          'frozenDates',
+          'weekStartISO',
+          'freezesRemaining',
+          'lastEvaluatedDateISO'
+        ]) &&
+        s.keys().hasOnly([
+          'currentStreak',
+          'longestStreak',
+          'activeDates',
+          'frozenDates',
+          'weekStartISO',
+          'freezesRemaining',
+          'lastEvaluatedDateISO'
+        ]) &&
+        s.currentStreak is int && s.currentStreak >= 0 && s.currentStreak <= 3650 &&
+        s.longestStreak is int && s.longestStreak >= 0 && s.longestStreak <= 3650 &&
+        s.activeDates is list && s.activeDates.size() <= 366 &&
+        (s.activeDates.size() == 0 || (s.activeDates[0] is string && s.activeDates[0].size() <= 16)) &&
+        s.frozenDates is list && s.frozenDates.size() <= 366 &&
+        (s.frozenDates.size() == 0 || (s.frozenDates[0] is string && s.frozenDates[0].size() <= 16)) &&
+        s.weekStartISO is string && s.weekStartISO.size() <= 16 &&
+        s.freezesRemaining is int && s.freezesRemaining >= 0 && s.freezesRemaining <= 2 &&
+        s.lastEvaluatedDateISO is string && s.lastEvaluatedDateISO.size() <= 16;
+    }
+
+    // Validation Blueprint: UserSprintProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'streak', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'displayName', 'streak', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        isValidStreakMap(data.streak) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DayCompletionDoc
+    function isValidDayCompletion(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'day',
+          'completedBlockIds',
+          'completedAt',
+          'busyModeCompletedAt',
+          'busyModeOption',
+          'minutesLogged',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'day',
+          'completedBlockIds',
+          'completedAt',
+          'busyModeCompletedAt',
+          'busyModeOption',
+          'minutesLogged',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        data.day is int && data.day >= 1 && data.day <= 90 &&
+        data.completedBlockIds is list && data.completedBlockIds.size() <= 10 &&
+        (data.completedBlockIds.size() == 0 || (data.completedBlockIds[0] is string && data.completedBlockIds[0].size() <= 64)) &&
+        data.completedAt is string && data.completedAt.size() <= 64 &&
+        data.busyModeCompletedAt is string && data.busyModeCompletedAt.size() <= 64 &&
+        data.busyModeOption in ['', 'speaking_part1', 'notebook_10'] &&
+        data.minutesLogged is int && data.minutesLogged >= 0 && data.minutesLogged <= 600 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: NotebookEntryDoc
+    function isValidNotebookEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'term',
+          'tag',
+          'ipa',
+          'synonyms',
+          'example',
+          'lessonContext',
+          'status',
+          'createdAtISO',
+          'lastReviewedAtISO',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'term',
+          'tag',
+          'ipa',
+          'synonyms',
+          'example',
+          'lessonContext',
+          'status',
+          'createdAtISO',
+          'lastReviewedAtISO',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        data.term is string && data.term.size() >= 1 && data.term.size() <= 160 &&
+        data.tag is string && data.tag.size() <= 80 &&
+        data.ipa is string && data.ipa.size() <= 120 &&
+        data.synonyms is list && data.synonyms.size() <= 12 &&
+        (data.synonyms.size() == 0 || (data.synonyms[0] is string && data.synonyms[0].size() <= 120)) &&
+        data.example is string && data.example.size() <= 600 &&
+        data.lessonContext is string && data.lessonContext.size() <= 240 &&
+        data.status in ['needs_review', 'mastered'] &&
+        data.createdAtISO is string && data.createdAtISO.size() >= 1 && data.createdAtISO.size() <= 64 &&
+        data.lastReviewedAtISO is string && data.lastReviewedAtISO.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AttemptRecordDoc
+    function isValidAttemptRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'day',
+          'skill',
+          'title',
+          'estimatedBand',
+          'timestamp',
+          'summary',
+          'testBankKey',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'day',
+          'skill',
+          'title',
+          'estimatedBand',
+          'timestamp',
+          'summary',
+          'testBankKey',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        data.day is int && data.day >= 1 && data.day <= 90 &&
+        data.skill in ['speaking', 'writing', 'reading', 'listening'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        (data.estimatedBand is int || data.estimatedBand is float) && data.estimatedBand >= 0 && data.estimatedBand <= 9 &&
+        data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64 &&
+        data.summary is string && data.summary.size() <= 1200 &&
+        data.testBankKey is string && data.testBankKey.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DailyLessonPackDoc
+    function isValidDailyPack(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'day',
+          'generatedAt',
+          'warmupTip',
+          'grammarOrDeliveryTarget',
+          'targetExpressions',
+          'blockPrompts',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'day',
+          'generatedAt',
+          'warmupTip',
+          'grammarOrDeliveryTarget',
+          'targetExpressions',
+          'blockPrompts',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        data.day is int && data.day >= 1 && data.day <= 90 &&
+        data.generatedAt is string && data.generatedAt.size() >= 1 && data.generatedAt.size() <= 64 &&
+        data.warmupTip is string && data.warmupTip.size() <= 600 &&
+        data.grammarOrDeliveryTarget is string && data.grammarOrDeliveryTarget.size() <= 600 &&
+        data.targetExpressions is list && data.targetExpressions.size() <= 10 &&
+        (data.targetExpressions.size() == 0 || data.targetExpressions[0] is map) &&
+        data.blockPrompts is map &&
+        data.blockPrompts.keys().hasAll(['primaryPrompt', 'secondaryFocus']) &&
+        data.blockPrompts.keys().hasOnly(['primaryPrompt', 'secondaryFocus']) &&
+        data.blockPrompts.primaryPrompt is string && data.blockPrompts.primaryPrompt.size() <= 1000 &&
+        data.blockPrompts.secondaryFocus is string && data.blockPrompts.secondaryFocus.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Update streak & display name
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'streak', 'updatedAt']) ||
+          // Action: Update streak only
+          incoming().diff(existing()).affectedKeys().hasOnly(['streak', 'updatedAt'])
+        );
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /dayCompletions/{dayId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(dayId) && hasValidParentProfile(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(dayId) &&
+          isValidDayCompletion(incoming(), userId) &&
+          hasValidParentProfileOrBatch(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(dayId) &&
+          isValidDayCompletion(incoming(), userId) &&
+          hasValidParentProfile(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().day == existing().day &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action: Toggle full-session block completion
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedBlockIds',
+              'completedAt',
+              'minutesLogged',
+              'updatedAt'
+            ]) ||
+            // Action: Complete Busy Mode drill
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'busyModeCompletedAt',
+              'busyModeOption',
+              'minutesLogged',
+              'updatedAt'
+            ]) ||
+            // Action: Full state replacement during sync/import
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedBlockIds',
+              'completedAt',
+              'busyModeCompletedAt',
+              'busyModeOption',
+              'minutesLogged',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(dayId) && hasValidParentProfile(userId);
+      }
+
+      match /notebook/{entryId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(entryId) && hasValidParentProfile(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(entryId) &&
+          isValidNotebookEntry(incoming(), userId) &&
+          hasValidParentProfileOrBatch(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(entryId) &&
+          isValidNotebookEntry(incoming(), userId) &&
+          hasValidParentProfile(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAtISO == existing().createdAtISO &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action: Update review mastery status
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'lastReviewedAtISO',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(entryId) && hasValidParentProfile(userId);
+      }
+
+      match /attempts/{attemptId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(attemptId) && hasValidParentProfile(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(attemptId) &&
+          isValidAttemptRecord(incoming(), userId) &&
+          hasValidParentProfileOrBatch(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(attemptId) &&
+          isValidAttemptRecord(incoming(), userId) &&
+          hasValidParentProfile(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action: Refine attempt summary or band score
+            incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'estimatedBand', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(attemptId) && hasValidParentProfile(userId);
+      }
+
+      match /dailyPacks/{dayId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(dayId) && hasValidParentProfile(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(dayId) &&
+          isValidDailyPack(incoming(), userId) &&
+          hasValidParentProfileOrBatch(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(dayId) &&
+          isValidDailyPack(incoming(), userId) &&
+          hasValidParentProfile(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().day == existing().day &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Action: Refresh daily pack cache
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'generatedAt',
+              'warmupTip',
+              'grammarOrDeliveryTarget',
+              'targetExpressions',
+              'blockPrompts',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(dayId) && hasValidParentProfile(userId);
+      }
+    }
+  }
+}

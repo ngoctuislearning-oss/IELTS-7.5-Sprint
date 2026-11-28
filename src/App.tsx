@@ -1,5 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Bell, CheckCircle2, Database, Flame, Snowflake, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bell,
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Database,
+  Flame,
+  Loader2,
+  LogIn,
+  LogOut,
+  Snowflake,
+  X,
+} from 'lucide-react';
 import { BackupModal } from './components/BackupModal';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -13,6 +26,7 @@ import { SmartReminderModal } from './components/SmartReminderModal';
 import { SpeakingLab } from './components/SpeakingLab';
 import { TestBankView } from './components/TestBankView';
 import { WritingLab } from './components/WritingLab';
+import { useFirebase } from './contexts/FirebaseContext';
 import { CURRICULUM_DAYS, detectTodaySprintDay } from './data/curriculum';
 import {
   AttemptRecord,
@@ -38,6 +52,18 @@ import {
   saveNotebook,
   saveStreakState,
 } from './utils/storage';
+import {
+  bootstrapAndSyncUserOnSignIn,
+  createAttemptInCloud,
+  createNotebookEntryInCloud,
+  deleteNotebookEntryFromCloud,
+  replaceCloudWithBackup,
+  resetAllCloudProgress,
+  subscribeToUserCloudData,
+  syncStreakToCloud,
+  updateNotebookStatusInCloud,
+  upsertDayCompletionToCloud,
+} from './utils/cloudSync';
 import {
   createInitialStreakState,
   hasQualifiedToday,
@@ -86,6 +112,15 @@ clearPreviousTestSessionOnce();
 
 export default function App() {
   const { detectedDay } = detectTodaySprintDay();
+  const {
+    user,
+    authReady,
+    authLoading,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useFirebase();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [returnTab, setReturnTab] = useState<'dashboard' | 'full_session' | 'busy_mode' | 'test_bank'>('dashboard');
@@ -107,10 +142,16 @@ export default function App() {
     loadReminderConfig()
   );
 
+  const [cloudSyncState, setCloudSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
   const [dueReminderBanner, setDueReminderBanner] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  const latestStateRef = useRef({ completedDays, attempts, notebook, dailyPacks, streak });
+  latestStateRef.current = { completedDays, attempts, notebook, dailyPacks, streak };
+  const cloudEnabled = Boolean(user && user.emailVerified && cloudSyncState === 'synced');
 
   useEffect(() => {
     saveCompletedDays(completedDays);
@@ -156,16 +197,78 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setCloudSyncState('local');
+      return;
+    }
+    if (!user.emailVerified) {
+      setCloudSyncState('error');
+      showToast('Please verify your Google email address to enable cloud sync.');
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    setCloudSyncState('syncing');
+
+    bootstrapAndSyncUserOnSignIn(user, latestStateRef.current)
+      .then(() => {
+        if (cancelled) return;
+        unsubscribe = subscribeToUserCloudData(user.uid, {
+          onStreak: (cloudStreak) => {
+            if (!cancelled) {
+              setStreak(reconcileStreak(cloudStreak).nextState);
+            }
+          },
+          onCompletedDays: (cloudDays) => {
+            if (!cancelled) setCompletedDays(cloudDays);
+          },
+          onNotebook: (cloudEntries) => {
+            if (!cancelled) setNotebook(cloudEntries);
+          },
+          onAttempts: (cloudAttempts) => {
+            if (!cancelled) setAttempts(cloudAttempts);
+          },
+          onDailyPacks: (cloudPacks) => {
+            if (!cancelled) setDailyPacks(cloudPacks);
+          },
+          onError: () => {
+            if (!cancelled) setCloudSyncState('error');
+          },
+        });
+        setCloudSyncState('synced');
+        showToast(`Synced with ${user.email || 'Google account'}.`);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setCloudSyncState('error');
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('Quota exceeded')) {
+          showToast('Daily Firestore free quota reached. Progress remains saved locally.');
+        } else {
+          showToast('Could not connect to cloud sync right now. Saved locally.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [user, authReady]);
+
   const qualifyTodayForStreak = (sourceLabel: string) => {
-    setStreak((prevStreak) => {
-      const { nextState, newlyQualified } = recordDailyQualification(prevStreak);
-      if (newlyQualified) {
-        showToast(
-          `${sourceLabel} complete — Daily Streak is now ${nextState.currentStreak} ${nextState.currentStreak === 1 ? 'Day' : 'Days'}!`
-        );
-      }
-      return nextState;
-    });
+    const { nextState, newlyQualified } = recordDailyQualification(streak);
+    setStreak(nextState);
+    if (newlyQualified) {
+      showToast(
+        `${sourceLabel} complete — Daily Streak is now ${nextState.currentStreak} ${nextState.currentStreak === 1 ? 'Day' : 'Days'}!`
+      );
+    }
+    if (cloudEnabled && user) {
+      void syncStreakToCloud(user.uid, nextState, user.displayName).catch(() => {});
+    }
   };
 
   const handleToggleBlock = (
@@ -179,29 +282,26 @@ export default function App() {
     const nextBlocks = hasBlock
       ? existing.completedBlockIds.filter((id) => id !== blockId)
       : [...existing.completedBlockIds, blockId];
+    const nextMinutes = Math.max(
+      0,
+      existing.minutesLogged + (hasBlock ? -blockMinutes : blockMinutes)
+    );
     const allDone = nextBlocks.length >= totalBlocks;
+    const updatedDay: DayCompletion = {
+      ...existing,
+      completedBlockIds: nextBlocks,
+      minutesLogged: nextMinutes,
+      completedAt: allDone ? existing.completedAt || new Date().toISOString() : undefined,
+    };
 
-    setCompletedDays((prev) => {
-      const curr = prev[day] || { completedBlockIds: [], minutesLogged: 0 };
-      const currHas = curr.completedBlockIds.includes(blockId);
-      const updatedBlocks = currHas
-        ? curr.completedBlockIds.filter((id) => id !== blockId)
-        : [...curr.completedBlockIds, blockId];
-      const nextMinutes = Math.max(
-        0,
-        curr.minutesLogged + (currHas ? -blockMinutes : blockMinutes)
-      );
-      const updatedAllDone = updatedBlocks.length >= totalBlocks;
-      return {
-        ...prev,
-        [day]: {
-          ...curr,
-          completedBlockIds: updatedBlocks,
-          minutesLogged: nextMinutes,
-          completedAt: updatedAllDone ? curr.completedAt || new Date().toISOString() : undefined,
-        },
-      };
-    });
+    setCompletedDays((prev) => ({
+      ...prev,
+      [day]: updatedDay,
+    }));
+
+    if (cloudEnabled && user) {
+      void upsertDayCompletionToCloud(user.uid, day, updatedDay).catch(() => {});
+    }
 
     if (allDone && !existing.completedAt) {
       qualifyTodayForStreak(`Day ${day} Full Session`);
@@ -209,18 +309,20 @@ export default function App() {
   };
 
   const handleCompleteBusyMode = (day: number, option: 'speaking_part1' | 'notebook_10') => {
-    setCompletedDays((prev) => {
-      const curr = prev[day] || { completedBlockIds: [], minutesLogged: 0 };
-      return {
-        ...prev,
-        [day]: {
-          ...curr,
-          busyModeCompletedAt: curr.busyModeCompletedAt || new Date().toISOString(),
-          busyModeOption: option,
-          minutesLogged: Math.max(curr.minutesLogged, 30),
-        },
-      };
-    });
+    const curr = completedDays[day] || { completedBlockIds: [], minutesLogged: 0 };
+    const updatedDay: DayCompletion = {
+      ...curr,
+      busyModeCompletedAt: curr.busyModeCompletedAt || new Date().toISOString(),
+      busyModeOption: option,
+      minutesLogged: Math.max(curr.minutesLogged, 30),
+    };
+    setCompletedDays((prev) => ({
+      ...prev,
+      [day]: updatedDay,
+    }));
+    if (cloudEnabled && user) {
+      void upsertDayCompletionToCloud(user.uid, day, updatedDay).catch(() => {});
+    }
     qualifyTodayForStreak(`Day ${day} Busy Mode (30m)`);
   };
 
@@ -231,6 +333,9 @@ export default function App() {
       timestamp: new Date().toISOString(),
     };
     setAttempts((prev) => [newAttempt, ...prev]);
+    if (cloudEnabled && user) {
+      void createAttemptInCloud(user.uid, newAttempt).catch(() => {});
+    }
   };
 
   const isSavedTerm = (term: string): boolean => {
@@ -253,19 +358,29 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     setNotebook((prev) => [newItem, ...prev]);
+    if (cloudEnabled && user) {
+      void createNotebookEntryInCloud(user.uid, newItem).catch(() => {});
+    }
     showToast(`Saved "${entry.term}" to Vocabulary Notebook.`);
   };
 
   const handleUpdateNotebookStatus = (id: string, status: 'needs_review' | 'mastered') => {
+    const reviewedISO = new Date().toISOString();
     setNotebook((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, status, lastReviewedAt: new Date().toISOString() } : item
+        item.id === id ? { ...item, status, lastReviewedAt: reviewedISO } : item
       )
     );
+    if (cloudEnabled && user) {
+      void updateNotebookStatusInCloud(user.uid, id, status, reviewedISO).catch(() => {});
+    }
   };
 
   const handleDeleteNotebookEntry = (id: string) => {
     setNotebook((prev) => prev.filter((item) => item.id !== id));
+    if (cloudEnabled && user) {
+      void deleteNotebookEntryFromCloud(user.uid, id).catch(() => {});
+    }
   };
 
   const handleOpenSession = (mode: 'full' | 'busy', day: number) => {
@@ -312,7 +427,13 @@ export default function App() {
     if (data.streak) {
       setStreak(reconcileStreak(data.streak).nextState);
     }
-    showToast('Backup restored successfully.');
+    if (cloudEnabled && user) {
+      void replaceCloudWithBackup(user.uid, user, data)
+        .then(() => showToast('Backup restored and synced to your Google account.'))
+        .catch(() => showToast('Backup restored locally; cloud sync will retry later.'));
+    } else {
+      showToast('Backup restored successfully.');
+    }
   };
 
   const handleResetAllProgress = () => {
@@ -322,7 +443,25 @@ export default function App() {
     setNotebook([]);
     setDailyPacks({});
     setStreak(createInitialStreakState());
-    showToast('All study progress and test practice data cleared.');
+    if (cloudEnabled && user) {
+      void resetAllCloudProgress(user.uid)
+        .then(() => showToast('All local and cloud study progress cleared.'))
+        .catch(() => showToast('Local progress cleared; cloud reset encountered an issue.'));
+    } else {
+      showToast('All study progress and test practice data cleared.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    setIsAccountMenuOpen(false);
+    await signOutUser();
+    clearAllStudyProgress();
+    setCompletedDays({});
+    setAttempts([]);
+    setNotebook([]);
+    setDailyPacks({});
+    setStreak(createInitialStreakState());
+    showToast('Signed out. Your progress stays safely saved in your Google account.');
   };
 
   const activeToday = hasQualifiedToday(streak);
@@ -464,6 +603,83 @@ export default function App() {
               <span className="hidden sm:inline">Backup / Restore</span>
               <span className="sm:hidden">Backup</span>
             </button>
+
+            {user ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsAccountMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-900 transition-colors hover:border-emerald-400 whitespace-nowrap shrink-0"
+                  title={`Synced as ${user.email || user.displayName || 'Google user'}`}
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'Account'}
+                      referrerPolicy="no-referrer"
+                      className="h-5 w-5 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-700 text-[10px] font-bold text-white">
+                      {(user.displayName || user.email || 'U').slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden lg:inline max-w-[110px] truncate">
+                    {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Synced'}
+                  </span>
+                  {cloudSyncState === 'syncing' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" />
+                  ) : cloudSyncState === 'error' ? (
+                    <CloudOff className="h-3.5 w-3.5 text-amber-600" />
+                  ) : (
+                    <Cloud className="h-3.5 w-3.5 text-emerald-600" />
+                  )}
+                </button>
+
+                {isAccountMenuOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-3.5 shadow-lg">
+                    <div className="border-b border-slate-100 pb-2.5">
+                      <div className="text-xs font-semibold text-slate-900 truncate">
+                        {user.displayName || 'IELTS Learner'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 truncate">{user.email}</div>
+                      <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        {cloudSyncState === 'syncing'
+                          ? 'Syncing across devices...'
+                          : cloudSyncState === 'error'
+                            ? 'Sync paused (saved locally)'
+                            : 'Cloud sync active'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      disabled={authLoading}
+                      className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                disabled={!authReady || authLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                title="Sign in with Google to sync your progress across devices"
+              >
+                {authLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LogIn className="h-3.5 w-3.5" />
+                )}
+                <span>Sign in</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -518,6 +734,41 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 md:py-8 lg:px-8">
+        {authError && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              className="rounded-lg p-1 text-red-700 hover:bg-red-100"
+              aria-label="Dismiss authentication error"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {authReady && !user && activeTab === 'dashboard' && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-slate-800">
+            <div className="flex items-center gap-2.5">
+              <Cloud className="h-4 w-4 shrink-0 text-blue-700" />
+              <span>
+                <span className="font-semibold text-slate-900">Sync across laptop & phone:</span>{' '}
+                Sign in with Google so your 90-day streak, Test Bank scores, and Notebook follow you on every device.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              disabled={authLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+            >
+              {authLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+              <span>Sign in with Google</span>
+            </button>
+          </div>
+        )}
+
         {dueReminderBanner && !activeToday && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
             <div className="flex items-center gap-2.5">
@@ -710,6 +961,7 @@ export default function App() {
         streak={streak}
         onImport={handleImportBackup}
         onResetAll={handleResetAllProgress}
+        syncAccountEmail={cloudEnabled ? user?.email : null}
       />
 
       {/* Smart 20:30 Daily Reminder Modal */}
