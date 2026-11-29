@@ -90,13 +90,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </h1>
             <p className="mt-1.5 text-sm text-slate-600 md:text-base">
               {status === 'before_start' ? (
-                <>
-                  Today is {todayFormatted} (testing & prep) — Day 1 officially starts{' '}
-                  <span className="font-semibold text-slate-900">{sprintStartFormatted}</span>
-                  {dayPlan.day !== 1
-                    ? ` · Previewing Day ${dayPlan.day} (${dayPlan.dateFormatted}).`
-                    : ' of your 90-day IELTS glow-up.'}
-                </>
+                dayPlan.day !== 1 ? (
+                  <>
+                    Today is {todayFormatted} (testing & prep) — Day 1 officially starts{' '}
+                    <span className="font-semibold text-slate-900">{sprintStartFormatted}</span> · Previewing Day{' '}
+                    {dayPlan.day} ({dayPlan.dateFormatted}).
+                  </>
+                ) : (
+                  <>
+                    Today is {todayFormatted} (testing & prep) — Day 1 of your 90-day IELTS glow-up officially starts{' '}
+                    <span className="font-semibold text-slate-900">{sprintStartFormatted}</span>.
+                  </>
+                )
               ) : status === 'completed' ? (
                 <>
                   Today is {todayFormatted} — 90-day sprint window completed ({sprintRangeLabel}) · Viewing Day{' '}
