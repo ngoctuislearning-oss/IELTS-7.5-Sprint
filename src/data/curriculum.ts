@@ -1,7 +1,7 @@
 import { DayPlan, PhaseInfo, PhaseNumber } from '../types';
 
-export const SPRINT_START_ISO = '2026-11-28';
-export const SPRINT_END_ISO = '2027-02-25';
+export const SPRINT_START_ISO = '2026-11-30';
+export const SPRINT_END_ISO = '2027-02-27';
 export const TOTAL_DAYS = 90;
 
 export const PHASES: PhaseInfo[] = [
@@ -11,7 +11,7 @@ export const PHASES: PhaseInfo[] = [
     subtitle: 'Fix high-frequency pronunciation & grammar slips, build core topic vocabulary & paragraph templates',
     dayStart: 1,
     dayEnd: 30,
-    dateRange: 'Nov 28 – Dec 27, 2026',
+    dateRange: 'Nov 30 – Dec 29, 2026',
     targetBand: '5.5 – 6.0',
     focusSummary:
       'Eliminate ending-sound drops, stabilize word stress, master core verb tenses/articles, and drill foundational IELTS question templates within 2 hours/day.',
@@ -22,7 +22,7 @@ export const PHASES: PhaseInfo[] = [
     subtitle: 'Upgrade everyday phrasing to Band 7+ collocations, connected speech, timed essays & tricky distractors',
     dayStart: 31,
     dayEnd: 60,
-    dateRange: 'Dec 28, 2026 – Jan 26, 2027',
+    dateRange: 'Dec 30, 2026 – Jan 28, 2027',
     targetBand: '6.5 – 7.0',
     focusSummary:
       'Replace generic phrasing with natural Band 7+ lexical chunks, sustain 2-minute Part 2 monologues + Part 3 abstract reasoning, write full timed tasks, and neutralize Reading/Listening traps.',
@@ -33,7 +33,7 @@ export const PHASES: PhaseInfo[] = [
     subtitle: 'Timed exam-style drills, error-log remediation, sharper argumentation & rapid active recall',
     dayStart: 61,
     dayEnd: 90,
-    dateRange: 'Jan 27 – Feb 25, 2027',
+    dateRange: 'Jan 29 – Feb 27, 2027',
     targetBand: '7.5',
     focusSummary:
       'Execute under full exam pressure, sharpen Task Response & analytical depth for 7.5+, clear recurring grammar/pronunciation slips, and lock in active recall from your Notebook.',

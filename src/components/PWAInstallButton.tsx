@@ -15,11 +15,12 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-700 bg-blue-700 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-700 bg-blue-700 px-2 py-1.5 sm:px-3 sm:py-2 text-xs font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap shrink-0"
+        title="Install App"
       >
         <Download className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">Install App</span>
-        <span className="sm:hidden">Install</span>
+        <span className="sm:hidden">App</span>
       </button>
     );
   }
@@ -30,11 +31,12 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-700 hover:text-blue-700 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 sm:px-3 sm:py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-700 hover:text-blue-700 whitespace-nowrap shrink-0"
+          title="Install on iOS Home Screen"
         >
           <Smartphone className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Install on iOS</span>
-          <span className="sm:hidden">Mini App</span>
+          <span className="sm:hidden">App</span>
         </button>
 
         {showIOSGuide && (

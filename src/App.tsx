@@ -119,6 +119,7 @@ export default function App() {
     authError,
     unauthorizedDomain,
     signInWithGoogle,
+    signInWithGoogleRedirect,
     signOutUser,
     clearAuthError,
   } = useFirebase();
@@ -504,12 +505,12 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Top Bar: Brand + Nav + Streak Widget & Backup */}
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-3 sm:flex-nowrap sm:gap-4 sm:px-6 sm:py-3.5 lg:px-8">
           {/* Zone 1: Brand Title */}
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className="text-left text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="text-left text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
             IELTS 7.5 Sprint
           </button>
@@ -546,8 +547,8 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Streak Widget + Backup Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Zone 3: Streak Widget + Backup + Account */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto">
             <div
               className={`hidden sm:flex items-center gap-3 rounded-lg border px-3 py-1.5 text-xs ${
                 activeToday
@@ -576,7 +577,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsReminderOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 sm:px-2.5 sm:py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 reminderConfig.enabled
                   ? activeToday
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400'
@@ -598,11 +599,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsBackupOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-700 hover:text-blue-700 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-lg border border-slate-300 bg-white px-2 py-1.5 sm:px-3 sm:py-2 text-xs font-medium text-slate-800 transition-colors hover:border-blue-700 hover:text-blue-700 whitespace-nowrap shrink-0"
+              title="Backup, Restore & Account Sync"
             >
               <Database className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Backup / Restore</span>
-              <span className="sm:hidden">Backup</span>
+              <span className="hidden min-[380px]:inline sm:hidden">Backup</span>
             </button>
 
             {user ? (
@@ -669,8 +671,8 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                disabled={!authReady || authLoading}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                disabled={authLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap shrink-0"
                 title="Sign in with Google to sync your progress across devices"
               >
                 {authLoading ? (
@@ -737,8 +739,19 @@ export default function App() {
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 md:py-8 lg:px-8">
         {authError && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="font-medium">{authError}</div>
+              {!unauthorizedDomain && (
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogleRedirect()}
+                  disabled={authLoading}
+                  className="inline-flex items-center gap-1.5 rounded border border-red-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-900 hover:bg-red-100"
+                >
+                  <LogIn className="h-3 w-3" />
+                  Try Redirect Sign-In (Safari / Installed App)
+                </button>
+              )}
               {unauthorizedDomain && (
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-red-800">
                   <span>Add this domain in Firebase Console → Authentication → Settings → Authorized domains:</span>

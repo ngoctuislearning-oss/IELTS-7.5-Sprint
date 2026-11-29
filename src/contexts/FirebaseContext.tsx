@@ -1,5 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 
 interface FirebaseContextValue {
@@ -9,11 +16,47 @@ interface FirebaseContextValue {
   authError: string | null;
   unauthorizedDomain: string | null;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | undefined>(undefined);
+
+function formatAuthError(
+  err: unknown
+): { message: string | null; unauthorizedDomain: string | null; shouldFallbackToRedirect: boolean } {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: string }).code)
+      : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return { message: null, unauthorizedDomain: null, shouldFallbackToRedirect: false };
+  }
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    return {
+      message: 'Pop-up was blocked by Safari or your installed app. Try redirect sign-in below.',
+      unauthorizedDomain: null,
+      shouldFallbackToRedirect: true,
+    };
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return {
+      message: host
+        ? `Domain "${host}" is not authorized for Google Sign-In in Firebase Console yet.`
+        : 'This domain is not authorized for Google Sign-In in Firebase Console yet.',
+      unauthorizedDomain: host || null,
+      shouldFallbackToRedirect: false,
+    };
+  }
+  return {
+    message: err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.',
+    unauthorizedDomain: null,
+    shouldFallbackToRedirect: false,
+  };
+}
 
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -23,19 +66,54 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   useEffect(() => {
+    let mounted = true;
+
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (mounted && result?.user) {
+          setUser(result.user);
+        }
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        const parsed = formatAuthError(err);
+        if (parsed.unauthorizedDomain) setUnauthorizedDomain(parsed.unauthorizedDomain);
+        if (parsed.message) setAuthError(parsed.message);
+      });
+
     const unsub = onAuthStateChanged(
       auth,
       (nextUser) => {
+        if (!mounted) return;
         setUser(nextUser);
         setAuthReady(true);
       },
       (err) => {
+        if (!mounted) return;
         setAuthError(err.message || 'Authentication listener error.');
         setAuthReady(true);
       }
     );
-    return () => unsub();
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
   }, []);
+
+  const signInWithGoogleRedirect = async () => {
+    setAuthError(null);
+    setUnauthorizedDomain(null);
+    setAuthLoading(true);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      const parsed = formatAuthError(err);
+      if (parsed.unauthorizedDomain) setUnauthorizedDomain(parsed.unauthorizedDomain);
+      if (parsed.message) setAuthError(parsed.message);
+      setAuthLoading(false);
+    }
+  };
 
   const signInWithGoogle = async () => {
     setAuthError(null);
@@ -43,27 +121,23 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setAuthLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
+      setAuthLoading(false);
     } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code)
-          : '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        // User closed the popup intentionally; no error banner needed.
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Pop-up was blocked by your browser. Please allow pop-ups for this site and try again.');
-      } else if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : '';
-        setUnauthorizedDomain(host || null);
-        setAuthError(
-          host
-            ? `Domain "${host}" is not authorized for Google Sign-In in Firebase Console yet.`
-            : 'This domain is not authorized for Google Sign-In in Firebase Console yet.'
-        );
-      } else {
-        setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed. Please try again.');
+      const parsed = formatAuthError(err);
+      if (parsed.shouldFallbackToRedirect) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr: unknown) {
+          const redirectParsed = formatAuthError(redirectErr);
+          if (redirectParsed.unauthorizedDomain) setUnauthorizedDomain(redirectParsed.unauthorizedDomain);
+          if (redirectParsed.message) setAuthError(redirectParsed.message);
+          setAuthLoading(false);
+          return;
+        }
       }
-    } finally {
+      if (parsed.unauthorizedDomain) setUnauthorizedDomain(parsed.unauthorizedDomain);
+      if (parsed.message) setAuthError(parsed.message);
       setAuthLoading(false);
     }
   };
@@ -94,6 +168,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         authError,
         unauthorizedDomain,
         signInWithGoogle,
+        signInWithGoogleRedirect,
         signOutUser,
         clearAuthError,
       }}

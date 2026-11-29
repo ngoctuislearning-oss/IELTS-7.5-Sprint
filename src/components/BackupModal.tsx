@@ -1,5 +1,17 @@
 import React, { useRef, useState } from 'react';
-import { Download, Upload, X, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Cloud,
+  Download,
+  Loader2,
+  LogIn,
+  LogOut,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
 import { AttemptRecord, DailyLessonPack, DayCompletion, NotebookEntry, SprintBackupData, StreakState } from '../types';
 import { buildBackupPayload, parseAndValidateBackup } from '../utils/storage';
 
@@ -28,6 +40,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   onResetAll,
   syncAccountEmail,
 }) => {
+  const { user, authLoading, signInWithGoogle, signInWithGoogleRedirect, signOutUser } = useFirebase();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -105,7 +118,64 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 border-b border-slate-100 pb-5 text-center sm:grid-cols-4">
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
+          {user ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                  <Cloud className="h-3.5 w-3.5 shrink-0" />
+                  <span>Cloud Sync Active</span>
+                </div>
+                <div className="mt-0.5 truncate text-xs text-slate-700">
+                  {user.email || user.displayName || 'Signed in with Google'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                disabled={authLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                  <Cloud className="h-3.5 w-3.5 text-blue-700" />
+                  <span>Google Cloud Sync</span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Sign in once to sync your 90-day streak & scores across Safari, laptop, and installed app.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogle()}
+                  disabled={authLoading}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  {authLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+                  <span>Sign in with Google</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogleRedirect()}
+                  disabled={authLoading}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap"
+                  title="Use redirect flow if Safari or installed app blocks pop-ups"
+                >
+                  Safari / App Redirect
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 border-b border-slate-100 pb-5 text-center sm:grid-cols-4">
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
             <div className="font-mono-tabular text-xl font-semibold text-slate-900">{completedCount}</div>
             <div className="mt-0.5 text-xs text-slate-600">Days Done</div>

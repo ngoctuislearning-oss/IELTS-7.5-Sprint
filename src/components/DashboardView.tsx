@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
 import { Clock, Flame } from 'lucide-react';
-import { CURRICULUM_DAYS, PHASES, detectTodaySprintDay, getPhaseForDay } from '../data/curriculum';
+import {
+  CURRICULUM_DAYS,
+  PHASES,
+  SPRINT_END_ISO,
+  SPRINT_START_ISO,
+  detectTodaySprintDay,
+  formatReadableDate,
+  getPhaseForDay,
+} from '../data/curriculum';
 import { getQuoteForDay } from '../data/quotes';
 import {
   AttemptRecord,
@@ -31,11 +39,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   streak,
   activeToday,
 }) => {
-  const { detectedDay } = detectTodaySprintDay();
+  const { detectedDay, status, localDateISO } = detectTodaySprintDay();
   const [phaseFilter, setPhaseFilter] = useState<PhaseNumber>(getPhaseForDay(selectedDay).phase);
 
   const dayPlan = CURRICULUM_DAYS[selectedDay - 1] || CURRICULUM_DAYS[0];
   const dailyQuote = getQuoteForDay(dayPlan.day);
+  const todayFormatted = formatReadableDate(localDateISO);
+  const sprintStartFormatted = formatReadableDate(SPRINT_START_ISO);
+  const sprintEndFormatted = formatReadableDate(SPRINT_END_ISO);
+  const sprintRangeLabel = `${sprintStartFormatted} – ${sprintEndFormatted}`;
 
   const totalDaysCompleted = Object.values(completedDays).filter((d) => Boolean(d.completedAt)).length;
   const totalBusyOnlyDays = Object.values(completedDays).filter(
@@ -67,7 +79,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="space-y-5">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
-              <span>Nov 28, 2026 – Feb 25, 2027</span>
+              <span>{sprintRangeLabel}</span>
               <span aria-hidden="true">·</span>
               <span>Max 2 Hours / Day</span>
               <span aria-hidden="true">·</span>
@@ -77,7 +89,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Hey Too, you’re here! ✨
             </h1>
             <p className="mt-1.5 text-sm text-slate-600 md:text-base">
-              Today is {dayPlan.dateFormatted} — officially Day {dayPlan.day} of your 90-day IELTS glow-up.
+              {status === 'before_start' ? (
+                <>
+                  Today is {todayFormatted} (testing & prep) — Day 1 officially starts{' '}
+                  <span className="font-semibold text-slate-900">{sprintStartFormatted}</span>
+                  {dayPlan.day !== 1
+                    ? ` · Previewing Day ${dayPlan.day} (${dayPlan.dateFormatted}).`
+                    : ' of your 90-day IELTS glow-up.'}
+                </>
+              ) : status === 'completed' ? (
+                <>
+                  Today is {todayFormatted} — 90-day sprint window completed ({sprintRangeLabel}) · Viewing Day{' '}
+                  {dayPlan.day} ({dayPlan.dateFormatted}).
+                </>
+              ) : dayPlan.day === detectedDay ? (
+                <>
+                  Today is {todayFormatted} — officially Day {dayPlan.day} of your 90-day IELTS glow-up.
+                </>
+              ) : (
+                <>
+                  Today is {todayFormatted} (Sprint Day {detectedDay}) · Viewing Day {dayPlan.day} (
+                  {dayPlan.dateFormatted}).
+                </>
+              )}
             </p>
 
             {/* Daily Aspirational Quote */}
@@ -175,7 +209,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <h2 className="text-lg font-semibold text-slate-900">90-Day Roadmap</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Select any day from Nov 28, 2026 to Feb 25, 2027, then launch Full Session or Busy Mode above.
+              Select any day from {sprintStartFormatted} to {sprintEndFormatted}, then launch Full Session or Busy Mode above.
             </p>
           </div>
 

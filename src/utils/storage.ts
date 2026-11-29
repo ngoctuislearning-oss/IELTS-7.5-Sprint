@@ -9,7 +9,7 @@ const KEYS = {
   STREAK: 'ielts_sprint_streak_v1',
   SPEAKING_SESSIONS: 'ielts_sprint_speaking_sessions_v1',
   BUSY_SPEAKING_SESSIONS: 'ielts_sprint_busy_speaking_v2',
-  RESET_SENTINEL: 'ielts_sprint_reset_v20261128',
+  RESET_SENTINEL: 'ielts_sprint_reset_v20261129',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
